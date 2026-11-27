@@ -2,7 +2,9 @@ import { Chess } from 'chess.js';
 import { Router } from 'express';
 
 import { analyzeRequestSchema } from '@deepfish/contracts';
+import type { AnalyzeResult } from '@deepfish/contracts';
 
+import { terminalAnalysis } from '../engine/terminal.js';
 import type { EngineService } from '../engine/types.js';
 import { errorBody, sendError, sendOk } from '../http/respond.js';
 import { logEvent } from '../logger.js';
@@ -33,8 +35,10 @@ export function createAnalyzeRouter(engine: EngineService): Router {
       timeoutMs = 6000,
     } = parsed.data;
 
+    let terminal: AnalyzeResult | null = null;
     try {
       new Chess(fen);
+      terminal = terminalAnalysis(fen);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       logEvent('analyze', {
@@ -43,6 +47,18 @@ export function createAnalyzeRouter(engine: EngineService): Router {
         ms: Date.now() - startedAt,
       });
       sendError(res, 400, errorBody('BAD_FEN', `这个局面看不懂：${message}`));
+      return;
+    }
+
+    if (terminal) {
+      logEvent('analyze', {
+        route: 'analyze',
+        code: 'OK',
+        ms: Date.now() - startedAt,
+        depth: 0,
+        multipv,
+      });
+      sendOk(res, terminal);
       return;
     }
 

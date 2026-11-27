@@ -1,6 +1,14 @@
 import { buildTimeline, captureLedger, parsePgn, verifyTimeline } from '@deepfish/chess-core';
 import type { CaptureLedger, TimelineFrame } from '@deepfish/chess-core';
-import type { GameDoc, MoveNode } from '@deepfish/contracts';
+import type {
+  AnalyzeResult,
+  ApiError,
+  GameDoc,
+  MoveNode,
+  Score,
+} from '@deepfish/contracts';
+
+import { analyzePosition, evaluatePositions } from '../api/client.js';
 
 export type Phase = 'empty' | 'loading' | 'ready' | 'error';
 export type InspectorTab = 'overview' | 'engine' | 'coach';
@@ -10,6 +18,21 @@ export interface HealthState {
   engineAvailable: boolean;
   llmConfigured: boolean;
   error: string | null;
+}
+
+export interface AnalysisState {
+  status: 'idle' | 'loading' | 'success' | 'error';
+  fen: string | null;
+  data: AnalyzeResult | null;
+  error: ApiError | null;
+}
+
+export interface ScanState {
+  status: 'idle' | 'running' | 'done' | 'error';
+  gameId: number;
+  done: number;
+  total: number;
+  error: ApiError | null;
 }
 
 export interface AppState {
@@ -24,6 +47,9 @@ export interface AppState {
   tab: InspectorTab;
   gameId: number;
   health: HealthState;
+  evals: Array<Score | null>;
+  scan: ScanState;
+  analysis: AnalysisState;
 }
 
 type Listener = (state: AppState) => void;
@@ -39,7 +65,16 @@ export interface Store {
   toggleFlip: () => void;
   setTab: (tab: InspectorTab) => void;
   setHealth: (health: HealthState) => void;
+  startScan: () => Promise<void>;
+  analyzeCurrent: () => Promise<void>;
 }
+
+const IDLE_ANALYSIS: AnalysisState = {
+  status: 'idle',
+  fen: null,
+  data: null,
+  error: null,
+};
 
 const initialState: AppState = {
   phase: 'empty',
@@ -58,6 +93,15 @@ const initialState: AppState = {
     llmConfigured: false,
     error: null,
   },
+  evals: [],
+  scan: {
+    status: 'idle',
+    gameId: -1,
+    done: 0,
+    total: 0,
+    error: null,
+  },
+  analysis: IDLE_ANALYSIS,
 };
 
 function yieldToBrowser(): Promise<void> {
@@ -67,6 +111,8 @@ function yieldToBrowser(): Promise<void> {
 export function createStore(): Store {
   let state = initialState;
   const listeners = new Set<Listener>();
+  let scanRunId = 0;
+  let analysisRunId = 0;
 
   function patch(partial: Partial<AppState>): void {
     state = { ...state, ...partial };
@@ -99,7 +145,6 @@ export function createStore(): Store {
         phase: hadGame ? state.phase : 'loading',
       });
 
-      // 让“解析中”状态先画出来，再开始同步解析。
       await yieldToBrowser();
 
       const parsed = parsePgn(raw);
@@ -122,6 +167,10 @@ export function createStore(): Store {
         source,
       };
 
+      scanRunId++;
+      analysisRunId++;
+      const nextGameId = state.gameId + 1;
+
       patch({
         phase: 'ready',
         importing: false,
@@ -130,8 +179,17 @@ export function createStore(): Store {
         game,
         timeline,
         cursor: parsed.moves.length - 1,
-        gameId: state.gameId + 1,
+        gameId: nextGameId,
         tab: 'overview',
+        evals: Array<Score | null>(parsed.moves.length + 1).fill(null),
+        scan: {
+          status: 'idle',
+          gameId: -1,
+          done: 0,
+          total: parsed.moves.length + 1,
+          error: null,
+        },
+        analysis: IDLE_ANALYSIS,
       });
       return true;
     },
@@ -166,6 +224,119 @@ export function createStore(): Store {
     setHealth(health) {
       patch({ health });
     },
+
+    async startScan() {
+      const game = state.game;
+      if (!game || !state.health.engineAvailable || state.scan.status === 'running') return;
+
+      const gameId = state.gameId;
+      const runId = ++scanRunId;
+      const fens = [game.startFen, ...game.moves.map((move) => move.afterFen)];
+      const total = fens.length;
+      const collected: Array<Score | null> = [];
+      const chunkSize = 8;
+
+      patch({
+        evals: Array<Score | null>(total).fill(null),
+        scan: { status: 'running', gameId, done: 0, total, error: null },
+      });
+
+      try {
+        for (let start = 0; start < fens.length; start += chunkSize) {
+          const chunk = fens.slice(start, start + chunkSize);
+          const response = await evaluatePositions(chunk, 10);
+
+          if (runId !== scanRunId || state.gameId !== gameId) return;
+
+          if (!response.ok) {
+            patch({
+              scan: {
+                status: 'error',
+                gameId,
+                done: collected.length,
+                total,
+                error: response.error,
+              },
+            });
+            return;
+          }
+
+          for (const item of response.data.results) {
+            collected.push(item.ok ? item.score : null);
+          }
+
+          patch({
+            evals: [
+              ...collected,
+              ...Array<Score | null>(Math.max(total - collected.length, 0)).fill(null),
+            ],
+            scan: {
+              status: 'running',
+              gameId,
+              done: collected.length,
+              total,
+              error: null,
+            },
+          });
+        }
+
+        if (runId !== scanRunId || state.gameId !== gameId) return;
+        patch({
+          scan: { status: 'done', gameId, done: total, total, error: null },
+        });
+      } catch {
+        if (runId !== scanRunId || state.gameId !== gameId) return;
+        patch({
+          scan: {
+            status: 'error',
+            gameId,
+            done: collected.length,
+            total,
+            error: { code: 'NETWORK', message: '扫描中断，请重试' },
+          },
+        });
+      }
+    },
+
+    async analyzeCurrent() {
+      const fen = currentFen(state);
+      const game = state.game;
+      if (!fen || !game || !state.health.engineAvailable) return;
+
+      const gameId = state.gameId;
+      const evalIndex = state.cursor + 1;
+      const runId = ++analysisRunId;
+
+      patch({
+        tab: 'engine',
+        analysis: { status: 'loading', fen, data: null, error: null },
+      });
+
+      const response = await analyzePosition(fen, {
+        depth: 16,
+        multipv: 3,
+        timeoutMs: 6000,
+      });
+
+      if (runId !== analysisRunId || state.gameId !== gameId) return;
+
+      if (!response.ok) {
+        patch({
+          analysis: { status: 'error', fen, data: null, error: response.error },
+        });
+        return;
+      }
+
+      const evals = [...state.evals];
+      if (evalIndex >= 0 && evalIndex < evals.length) {
+        evals[evalIndex] = response.data.score;
+      }
+
+      patch({
+        analysis: { status: 'success', fen, data: response.data, error: null },
+        evals,
+      });
+    },
   };
 }
 
@@ -195,4 +366,21 @@ export function currentCounter(state: AppState): string {
   if (!state.game) return '共 0 步';
   if (state.cursor < 0) return `开局 · 共 ${total} 步`;
   return `第 ${state.cursor + 1} 步 / 共 ${total} 步`;
+}
+
+export function analysisForFen(
+  state: AppState,
+  fen: string | null,
+): AnalysisState {
+  if (!fen || state.analysis.fen !== fen) return IDLE_ANALYSIS;
+  return state.analysis;
+}
+
+/** 优先用手动分析的深评分；没有就退回整局扫描的评分。 */
+export function currentEval(state: AppState): Score | null {
+  const analysis = analysisForFen(state, currentFen(state));
+  if (analysis.status === 'success' && analysis.data) return analysis.data.score;
+
+  const index = state.cursor + 1;
+  return state.evals[index] ?? null;
 }

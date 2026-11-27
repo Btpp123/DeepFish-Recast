@@ -1,10 +1,16 @@
 import { Chess } from 'chess.js';
 
-import { terminalScore } from '@deepfish/chess-core';
-import type { CaptureLedger } from '@deepfish/chess-core';
+import {
+  compactScore,
+  evalLabel,
+  gapVsBest,
+  terminalScore,
+} from '@deepfish/chess-core';
+import type { CaptureLedger, ScorePair } from '@deepfish/chess-core';
+import type { Score } from '@deepfish/contracts';
 
 import type { AppState, InspectorTab } from '../app/store.js';
-import { currentMove } from '../app/store.js';
+import { analysisForFen, currentMove } from '../app/store.js';
 import { button, el } from '../ui/dom.js';
 
 export interface InspectorHandle {
@@ -36,7 +42,21 @@ function materialText(ledger: CaptureLedger | null): string {
   return '均势';
 }
 
-export function createInspector(onTab: (tab: InspectorTab) => void): InspectorHandle {
+function scorePair(score: Score | null): ScorePair {
+  if (!score) return {};
+  return score.type === 'cp' ? { scoreCp: score.value } : { scoreMate: score.value };
+}
+
+function scoreDisplay(score: Score | null): string {
+  if (!score) return '—';
+  if (score.type === 'cp') return score.text;
+  return compactScore(null, score.value);
+}
+
+export function createInspector(
+  onTab: (tab: InspectorTab) => void,
+  onAnalyze: () => void,
+): InspectorHandle {
   const tabButtons: HTMLButtonElement[] = [];
   const panels = new Map<InspectorTab, HTMLElement>();
 
@@ -151,15 +171,126 @@ export function createInspector(onTab: (tab: InspectorTab) => void): InspectorHa
     return panel;
   }
 
-  function renderEngine(state: AppState): HTMLElement {
+  function renderEngine(state: AppState, fen: string | null): HTMLElement {
     const panel = panels.get('engine');
     if (!panel) return el('div');
 
+    if (!state.game || !fen) {
+      panel.replaceChildren(note('载入棋谱后可用。'));
+      return panel;
+    }
+
+    if (!state.health.engineAvailable) {
+      panel.replaceChildren(
+        note('引擎未就绪。把 Stockfish 放进 stockfish/，或用 STOCKFISH_PATH 指定后重启。'),
+      );
+      return panel;
+    }
+
+    const terminal = terminalScore(new Chess(fen));
+    if (terminal) {
+      panel.replaceChildren(note(`这盘棋已经结束：${terminal.scoreText}。`));
+      return panel;
+    }
+
+    const analysis = analysisForFen(state, fen);
+
+    if (analysis.status === 'loading') {
+      panel.replaceChildren(el('div', {
+        class: 'analysis-loading',
+        attrs: { 'data-testid': 'analysis-loading' },
+      }, [
+        el('span', { class: 'loading-dot', attrs: { 'aria-hidden': 'true' } }),
+        '正在算这一步…',
+      ]));
+      return panel;
+    }
+
+    if (analysis.status === 'error') {
+      panel.replaceChildren(
+        el('p', {
+          class: 'form-error',
+          text: analysis.error?.message ?? '分析失败，请重试。',
+          attrs: { 'data-testid': 'analysis-error' },
+        }),
+        note(analysis.error?.hint ?? '可以重试，或者先翻到别的步。'),
+        button('重试分析', { variant: 'ghost', onClick: onAnalyze }),
+      );
+      return panel;
+    }
+
+    if (analysis.status === 'idle' || !analysis.data) {
+      panel.replaceChildren(
+        note('还没有分析这一步。'),
+        button('分析这一步', { variant: 'ghost', onClick: onAnalyze }),
+      );
+      return panel;
+    }
+
+    const data = analysis.data;
+    const score = data.score;
+    const label = score
+      ? evalLabel(
+        score.type === 'cp' ? score.value : null,
+        score.type === 'mate' ? score.value : null,
+      )
+      : '暂无评分';
+
+    const candidates = data.alternatives.length > 0
+      ? el('div', {
+        class: 'candidate-list',
+        attrs: { 'data-testid': 'analysis-candidates' },
+      }, data.alternatives.map((line) => {
+        const gap = gapVsBest(scorePair(score), scorePair(line.score));
+        return el('div', { class: 'candidate-row' }, [
+          el('span', { class: 'candidate-rank', text: `#${line.rank}` }),
+          el('span', { class: 'candidate-move', text: line.move.san }),
+          el('span', { class: 'candidate-score', text: scoreDisplay(line.score) }),
+          el('span', { class: 'candidate-gap', text: gap }),
+        ]);
+      }))
+      : null;
+
+    const children: Array<HTMLElement | null> = [
+      el('div', {
+        class: 'analysis-summary',
+        attrs: { 'data-testid': 'analysis-summary' },
+      }, [
+        el('span', { class: 'analysis-score', text: scoreDisplay(score) }),
+        el('span', { class: 'analysis-label', text: label }),
+      ]),
+      el('div', {
+        class: 'analysis-best',
+        attrs: { 'data-testid': 'analysis-best' },
+      }, [
+        el('span', { class: 'analysis-kicker', text: '引擎建议' }),
+        el('span', {
+          class: 'analysis-best-move',
+          text: data.best?.san ?? '没有可用着法',
+        }),
+        el('span', { class: 'analysis-depth', text: `深度 ${data.stats.depth}` }),
+      ]),
+      candidates,
+      data.pvSan.length > 0
+        ? el('div', { class: 'analysis-pv' }, [
+          el('span', { class: 'analysis-kicker', text: '假想线' }),
+          el('span', { class: 'pv-moves', text: data.pvSan.slice(0, 8).join(' ') }),
+        ])
+        : null,
+      el('details', { class: 'analysis-details' }, [
+        el('summary', { text: '技术细节' }),
+        el('div', {
+          class: 'analysis-stats',
+          text: `深度 ${data.stats.depth} · 节点 ${data.stats.nodes ?? '—'} · 用时 ${data.stats.wallMs} ms`,
+        }),
+      ]),
+      button('重新分析', { variant: 'quiet', onClick: onAnalyze }),
+    ];
+
     panel.replaceChildren(
-      note(state.game
-        ? '阶段 5 接入：这里会显示当前局面的评分、最佳着法与候选路线。'
-        : '载入棋谱后可用。'),
+      ...children.filter((node): node is HTMLElement => node !== null),
     );
+
     return panel;
   }
 
@@ -194,7 +325,7 @@ export function createInspector(onTab: (tab: InspectorTab) => void): InspectorHa
       });
 
       renderOverview(state, fen, ledger);
-      renderEngine(state);
+      renderEngine(state, fen);
       renderCoach(state);
     },
   };

@@ -9,6 +9,7 @@ import { errorCodeOf, postJson, withServer } from './helpers.js';
 const START = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
 const AFTER_E4 = 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1';
 const ILLEGAL = '8/8/8/8/8/8/8/8 w - - 0 1';
+const MATE = '7k/6Q1/5K2/8/8/8/8/8 b - - 0 1';
 
 test('POST /api/evaluate returns per-position results in the shared shape', async () => {
   const engine = new FakeEngine();
@@ -40,6 +41,34 @@ test('POST /api/evaluate returns per-position results in the shared shape', asyn
   });
 
   assert.equal(engine.calls.length, 2);
+});
+
+test('POST /api/evaluate resolves terminal positions locally', async () => {
+  const engine = new FakeEngine();
+
+  await withServer(engine, async (baseUrl) => {
+    const { status, body } = await postJson(baseUrl, '/api/evaluate', {
+      fens: [START, MATE],
+      depth: 10,
+    });
+    assert.equal(status, 200);
+
+    const parsed = apiResponseSchema(evaluateDataSchema).safeParse(body);
+    assert.equal(parsed.success, true);
+    if (!parsed.success || !parsed.data.ok) {
+      assert.fail('evaluate 返回了失败响应');
+    }
+
+    const terminal = parsed.data.data.results[1];
+    assert.ok(terminal);
+    assert.equal(terminal.ok, true);
+    if (terminal.ok) {
+      assert.equal(terminal.score?.type, 'mate');
+      assert.equal(terminal.best, null);
+    }
+  });
+
+  assert.equal(engine.calls.length, 1);
 });
 
 test('POST /api/evaluate reports bad FENs per item without failing the batch', async () => {

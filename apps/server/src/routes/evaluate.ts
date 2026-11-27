@@ -2,8 +2,9 @@ import { Chess } from 'chess.js';
 import { Router } from 'express';
 
 import { evaluateRequestSchema } from '@deepfish/contracts';
-import type { EvaluateData, EvaluateItem } from '@deepfish/contracts';
+import type { AnalyzeResult, EvaluateData, EvaluateItem } from '@deepfish/contracts';
 
+import { terminalAnalysis } from '../engine/terminal.js';
 import type { EngineService } from '../engine/types.js';
 import { errorBody, sendError, sendOk } from '../http/respond.js';
 import { logEvent } from '../logger.js';
@@ -51,14 +52,26 @@ export function createEvaluateRouter(engine: EngineService): Router {
     const results: EvaluateItem[] = [];
 
     for (const fen of parsed.data.fens) {
+      let terminal: AnalyzeResult | null = null;
       try {
         new Chess(fen);
+        terminal = terminalAnalysis(fen);
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
         results.push({
           fen,
           ok: false,
           error: errorBody('BAD_FEN', `这个局面看不懂：${message}`),
+        });
+        continue;
+      }
+
+      if (terminal) {
+        results.push({
+          fen,
+          ok: true,
+          score: terminal.score,
+          best: null,
         });
         continue;
       }

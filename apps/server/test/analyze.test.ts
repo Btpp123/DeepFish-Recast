@@ -9,6 +9,7 @@ import { errorCodeOf, postJson, withServer } from './helpers.js';
 
 const START = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
 const ILLEGAL = '8/8/8/8/8/8/8/8 w - - 0 1';
+const MATE = '7k/6Q1/5K2/8/8/8/8/8 b - - 0 1';
 
 test('POST /api/analyze returns the shared AnalyzeResult shape', async () => {
   const engine = new FakeEngine();
@@ -75,6 +76,29 @@ test('POST /api/analyze degrades clearly when the engine is missing', async () =
     const { status, body } = await postJson(baseUrl, '/api/analyze', { fen: START });
     assert.equal(status, 503);
     assert.equal(errorCodeOf(body), 'ENGINE_MISSING');
+  });
+
+  assert.equal(engine.calls.length, 0);
+});
+
+test('POST /api/analyze resolves terminal positions without the engine', async () => {
+  const engine = new FakeEngine();
+  engine.available = false;
+
+  await withServer(engine, async (baseUrl) => {
+    const { status, body } = await postJson(baseUrl, '/api/analyze', { fen: MATE });
+    assert.equal(status, 200);
+
+    const parsed = apiResponseSchema(analyzeResultSchema).safeParse(body);
+    assert.equal(parsed.success, true);
+    if (!parsed.success || !parsed.data.ok) {
+      assert.fail('终局分析返回了失败响应');
+    }
+
+    assert.equal(parsed.data.data.best, null);
+    assert.equal(parsed.data.data.score?.type, 'mate');
+    assert.equal(parsed.data.data.score?.value, 1);
+    assert.equal(parsed.data.data.stats.depth, 0);
   });
 
   assert.equal(engine.calls.length, 0);

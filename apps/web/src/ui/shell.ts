@@ -1,9 +1,14 @@
 import { Chess } from 'chess.js';
 
+import { terminalScore } from '@deepfish/chess-core';
+import type { AnalyzeResult } from '@deepfish/contracts';
+
 import { fetchHealth } from '../api/client.js';
 import {
+  analysisForFen,
   createStore,
   currentCounter,
+  currentEval,
   currentFen,
   currentFrame,
   currentLedger,
@@ -11,9 +16,11 @@ import {
 } from '../app/store.js';
 import type { AppState } from '../app/store.js';
 import { createBoard } from '../components/Board.js';
+import type { BoardArrow } from '../components/Board.js';
 import { createBoardControls } from '../components/BoardControls.js';
 import { createCaptureStrip } from '../components/CaptureStrip.js';
 import { createEvalBar } from '../components/EvalBar.js';
+import { createEvalCurve } from '../components/EvalCurve.js';
 import { createInspector } from '../components/Inspector.js';
 import { createMoveList } from '../components/MoveList.js';
 import { createTopBar } from '../components/TopBar.js';
@@ -76,6 +83,27 @@ function createEmptyOverlay(onImport: () => void): {
   };
 }
 
+function arrowsFrom(analysis: AnalyzeResult | null): BoardArrow[] {
+  if (!analysis) return [];
+
+  const arrows: BoardArrow[] = [];
+  if (analysis.best) {
+    arrows.push({
+      from: analysis.best.from,
+      to: analysis.best.to,
+      tone: 'best',
+    });
+  }
+  for (const line of analysis.alternatives) {
+    arrows.push({
+      from: line.move.from,
+      to: line.move.to,
+      tone: 'alt',
+    });
+  }
+  return arrows;
+}
+
 function isTypingTarget(target: EventTarget | null): boolean {
   return target instanceof HTMLElement
     && Boolean(target.closest('input, textarea, select, [contenteditable="true"]'));
@@ -114,13 +142,14 @@ export function createAppShell(root: HTMLElement): void {
   const analyzeButton = button('分析这一步', {
     variant: 'primary',
     disabled: true,
-    title: '阶段 5 接入',
     block: true,
+    onClick: () => void store.analyzeCurrent(),
   });
+  analyzeButton.setAttribute('data-testid', 'analyze-button');
 
-  const curveSlot = el('div', {
-    class: 'curve-slot',
-    text: '评估曲线将在阶段 5 接入',
+  const curve = createEvalCurve({
+    onSelect: (index) => store.goTo(index - 1),
+    onRetry: () => void store.startScan(),
   });
 
   const boardZone = el('section', {
@@ -131,11 +160,14 @@ export function createAppShell(root: HTMLElement): void {
     captureStrip.element,
     controls.element,
     analyzeButton,
-    curveSlot,
+    curve.element,
   ]);
 
   const moveList = createMoveList((index) => store.goTo(index));
-  const inspector = createInspector((tab) => store.setTab(tab));
+  const inspector = createInspector(
+    (tab) => store.setTab(tab),
+    () => void store.analyzeCurrent(),
+  );
 
   const workspace = el('main', { class: 'workspace' }, [
     boardZone,
@@ -154,6 +186,7 @@ export function createAppShell(root: HTMLElement): void {
   let lastGameId = -1;
   let lastCursor = -2;
   let lastFlip = false;
+  let scanScheduledForGame = -1;
 
   function render(): void {
     const state = store.getState();
@@ -168,16 +201,54 @@ export function createAppShell(root: HTMLElement): void {
     const move = currentMove(state);
     const fen = currentFen(state);
     const ledger = currentLedger(state);
+    const analysis = analysisForFen(state, fen);
     const flipChanged = state.flip !== lastFlip;
     const adjacent = Math.abs(state.cursor - lastCursor) === 1 && !gameChanged;
+    const arrows = analysis.status === 'success'
+      ? arrowsFrom(analysis.data)
+      : [];
 
     board.show(currentFrame(state), {
       flipped: state.flip,
       animate: adjacent && !flipChanged,
       from: move?.from,
       to: move?.to,
+      arrows,
     });
-    evalBar.update(null, null, state.flip);
+
+    const evalScore = currentEval(state);
+    evalBar.update(
+      evalScore?.type === 'cp' ? evalScore.value : null,
+      evalScore?.type === 'mate' ? evalScore.value : null,
+      state.flip,
+    );
+
+    curve.render({
+      evals: state.evals,
+      cursor: state.cursor,
+      scan: state.scan,
+      hasGame: Boolean(state.game),
+      engineAvailable: state.health.engineAvailable,
+    });
+
+    const terminal = fen ? terminalScore(new Chess(fen)) : null;
+    const loading = analysis.status === 'loading';
+    analyzeButton.disabled = !state.game
+      || !state.health.engineAvailable
+      || Boolean(terminal)
+      || loading
+      || state.importing;
+    analyzeButton.textContent = loading
+      ? '正在分析…'
+      : analysis.status === 'success' ? '重新分析' : '分析这一步';
+
+    let analyzeTitle = '';
+    if (!state.game) analyzeTitle = '载入棋谱后可用';
+    else if (!state.health.engineAvailable) analyzeTitle = '引擎未就绪';
+    else if (terminal) analyzeTitle = '这盘棋已经结束';
+    else if (loading) analyzeTitle = '正在分析';
+    if (analyzeTitle) analyzeButton.title = analyzeTitle;
+    else analyzeButton.removeAttribute('title');
 
     captureStrip.element.hidden = !state.game;
     captureStrip.render(ledger);
@@ -196,6 +267,27 @@ export function createAppShell(root: HTMLElement): void {
 
     importSheet.setBusy(state.importing);
     importSheet.setError(state.importError);
+
+    if (
+      state.game
+      && state.health.engineAvailable
+      && state.scan.status === 'idle'
+      && state.scan.gameId !== state.gameId
+      && scanScheduledForGame !== state.gameId
+    ) {
+      scanScheduledForGame = state.gameId;
+      const scheduledGameId = state.gameId;
+      queueMicrotask(() => {
+        const current = store.getState();
+        if (
+          current.gameId === scheduledGameId
+          && current.scan.status === 'idle'
+          && current.health.engineAvailable
+        ) {
+          void store.startScan();
+        }
+      });
+    }
 
     lastCursor = state.cursor;
     lastFlip = state.flip;

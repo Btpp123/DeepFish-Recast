@@ -13,20 +13,22 @@
 
 ## 当前状态
 
-**阶段 4 已完成：前端主工作台。**
+**阶段 5 已完成：整局评估与单步分析。**
 
 已落地：
 
 - npm workspaces：`apps/server`、`apps/web`、`packages/contracts`、`packages/chess-core`。
 - `packages/chess-core`：PGN 解析（lichess 双评注、变着、FEN 头、升变）、棋子时间线、吃子账、评分归一化、回合分组。
-- 后端拆分：`routes/health|analyze|evaluate`、`engine/stockfish` 串行队列、`llm/status|scrub`、日志白名单。
+- 后端拆分：`routes/health|analyze|evaluate`、`engine/stockfish` 串行队列、终局本地判定、`llm/status|scrub`、日志白名单。
 - 前端主工作台：真实棋盘与棋子动画、翻页、键盘、翻转、吃子栏、着法列表、检查器、导入弹层。
+- 整局评估：自动分批扫描、评估曲线、局势条、进度、点击跳转、扫描中断重试。
+- 单步分析：评分、最佳着法、3 条候选、假想线、深度/节点/耗时、棋盘箭头、旧结果不覆盖新结果。
 - 五种基础状态：空态、解析中、解析失败、就绪、终局；健康状态接入顶栏。
-- 测试：`npm test` 43 项通过；Playwright 15 项通过（桌面 / 平板 / 窄屏）。
+- 测试：`npm test` 45 项通过；Playwright 21 项通过（桌面 / 平板 / 窄屏）。
 - `npm run typecheck`、`npm run build`、`npm run check:secrets` 均通过。
-- 已用真实 Stockfish 验证 `/api/analyze`：开局返回 `e4`、评分与候选路线。
+- 已用真实 Stockfish 验证整局扫描与单步分析：开局返回 `e4`、候选与箭头。
 
-仍在后续阶段：评估与分析面板接线、讲棋链路、支线与导出、设置与可访问性收口。
+仍在后续阶段：讲棋链路、支线与导出、设置与可访问性收口。
 
 文档：
 
@@ -92,6 +94,17 @@ deepfish-v2/
   docs/              需求、方案、验收清单
   .env.example       配置模板（不含真实密钥）
 ```
+
+## 一键启动（Windows）
+
+双击根目录的 `start.bat`。它会：
+
+1. 检查 Node.js 和 `node_modules`，缺失时自动安装依赖；
+2. 没有 `.env` 时从 `.env.example` 复制一份；
+3. 启动 API 与 Vite；
+4. 网页就绪后自动打开 `http://127.0.0.1:5173`。
+
+关闭窗口即停止服务。
 
 ## 常用命令
 
