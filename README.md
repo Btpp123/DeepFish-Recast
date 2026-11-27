@@ -13,16 +13,17 @@
 
 ## 当前状态
 
-**阶段 1 已完成：工程骨架、共享契约、健康检查与三区空壳界面。**
+**阶段 2 已完成：工程骨架、共享契约、领域核心与三区空壳界面。**
 
 已落地：
 
-- npm workspaces：`apps/server`、`apps/web`、`packages/contracts`。
+- npm workspaces：`apps/server`、`apps/web`、`packages/contracts`、`packages/chess-core`。
 - `GET /api/health` 按新契约返回，且只暴露 `llm.configured`。
+- `packages/chess-core`：PGN 解析（lichess 双评注、变着、FEN 头、升变）、棋子时间线、吃子账、评分归一化。
 - 三区工作台空壳：棋盘区、着法区、此刻检查器；桌面/平板/窄屏布局。
-- 契约测试与 API 测试：`npm test` 9 项通过；`npm run typecheck`、`npm run build` 通过。
+- 契约、领域与 API 测试：`npm test` 29 项通过；`npm run typecheck`、`npm run build` 通过。
 
-仍在后续阶段：PGN 解析、棋盘交互、Stockfish 接入、讲棋链路、E2E 与密钥扫描。
+仍在后续阶段：棋盘交互、Stockfish 接入、讲棋链路、E2E 与密钥扫描。
 
 文档：
 
@@ -74,7 +75,7 @@ DeepFish 只做一件事：把一盘 PGN 变成业余棋手看得懂的复盘。
 
 没有引擎也能启动：看棋谱、翻页照常，讲解仍可用但没有引擎数字；只有“算棋”相关功能显示为不可用。
 
-## 目录（规划）
+## 目录
 
 ```text
 deepfish-v2/
@@ -89,14 +90,15 @@ deepfish-v2/
   .env.example       配置模板（不含真实密钥）
 ```
 
-## 规划中的常用命令
+## 常用命令
 
 | 命令 | 用途 | 状态 |
 |---|---|---|
 | `npm run dev` | 同时启动 API（3001）与 Vite（5173） | 可用 |
 | `npm run build` | 构建前端静态产物 | 可用 |
 | `npm run typecheck` | 三个 workspace 的 TypeScript 检查 | 可用 |
-| `npm run test` | 契约与 API 测试 | 可用 |
+| `npm run test` | 契约、领域与 API 测试 | 可用 |
+| `npm run test:core` | 仅 PGN / 时间线 / 评分测试 | 可用 |
 | `npm run test:api` | 仅 API 契约测试 | 可用 |
 | `npm run test:e2e` | 浏览器端到端（桌面 + 平板 + 窄屏） | 规划中 |
 | `npm run check:secrets` | 扫描响应、日志、构建产物中是否出现密钥 | 规划中 |

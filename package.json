@@ -13,8 +13,9 @@
     "dev:web": "npm run dev -w @deepfish/web",
     "build": "npm run build -w @deepfish/web",
     "start": "npm run start -w @deepfish/server",
-    "typecheck": "npm run typecheck -w @deepfish/contracts && npm run typecheck -w @deepfish/server && npm run typecheck -w @deepfish/web",
-    "test": "node --import tsx --test packages/contracts/test/contracts.test.ts apps/server/test/health.test.ts",
+    "typecheck": "npm run typecheck -w @deepfish/contracts && npm run typecheck -w @deepfish/chess-core && npm run typecheck -w @deepfish/server && npm run typecheck -w @deepfish/web",
+    "test": "node --import tsx --test packages/contracts/test/contracts.test.ts packages/chess-core/test/pgn.test.ts packages/chess-core/test/timeline.test.ts packages/chess-core/test/eval.test.ts apps/server/test/health.test.ts",
+    "test:core": "node --import tsx --test packages/chess-core/test/pgn.test.ts packages/chess-core/test/timeline.test.ts packages/chess-core/test/eval.test.ts",
     "test:api": "node --import tsx --test apps/server/test/health.test.ts"
   },
   "devDependencies": {

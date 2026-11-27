@@ -1,0 +1,18 @@
+{
+  "name": "@deepfish/chess-core",
+  "version": "2.0.0-alpha.1",
+  "private": true,
+  "type": "module",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@deepfish/contracts": "*",
+    "chess.js": "^1.4.0"
+  }
+}
