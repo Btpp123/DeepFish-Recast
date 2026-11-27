@@ -8,6 +8,8 @@ export interface BoardControlsCallbacks {
   onFlip: () => void;
 }
 
+export type EvalSide = 'w' | 'b' | 'eq';
+
 export interface BoardControlsHandle {
   element: HTMLElement;
   render: (options: {
@@ -17,6 +19,9 @@ export interface BoardControlsHandle {
     flip: boolean;
     status: string;
     counter: string;
+    evalText: string;
+    evalSide: EvalSide;
+    evalTitle?: string;
   }) => void;
 }
 
@@ -27,6 +32,14 @@ export function createBoardControls(callbacks: BoardControlsCallbacks): BoardCon
   const last = button('结尾', { variant: 'ghost', onClick: callbacks.onLast });
 
   const status = el('span', { class: 'status-text', text: '未载入棋谱' });
+  const evalValue = el('span', { class: 'eval-chip-value', text: '—' });
+  const evalChip = el('span', {
+    class: 'eval-chip',
+    attrs: { 'data-testid': 'eval-score' },
+  }, [
+    el('span', { class: 'eval-chip-label', text: '评估' }),
+    evalValue,
+  ]);
   const counter = el('span', { class: 'move-counter', text: '共 0 步' });
   const flip = button('翻转', {
     variant: 'quiet',
@@ -42,7 +55,7 @@ export function createBoardControls(callbacks: BoardControlsCallbacks): BoardCon
 
   const statusRow = el('div', { class: 'board-status' }, [
     el('span', { class: 'status-main', attrs: { 'aria-live': 'polite' } }, [status]),
-    el('span', { class: 'status-side' }, [counter, flip]),
+    el('span', { class: 'status-side' }, [evalChip, counter, flip]),
   ]);
 
   return {
@@ -61,6 +74,12 @@ export function createBoardControls(callbacks: BoardControlsCallbacks): BoardCon
 
       status.textContent = options.status;
       counter.textContent = options.counter;
+
+      evalValue.textContent = options.evalText;
+      evalChip.dataset.side = options.evalSide;
+      evalChip.setAttribute('aria-label', `评估 ${options.evalText}`);
+      if (options.evalTitle) evalChip.title = options.evalTitle;
+      else evalChip.removeAttribute('title');
     },
   };
 }

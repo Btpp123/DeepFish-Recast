@@ -12,15 +12,44 @@ const GLYPH: Record<PieceSymbol, string> = {
   k: '♚',
 };
 
+const PIECE_NAME: Record<PieceSymbol, string> = {
+  p: '兵',
+  n: '马',
+  b: '象',
+  r: '车',
+  q: '后',
+  k: '王',
+};
+
 export interface CaptureStripHandle {
   element: HTMLElement;
   render: (ledger: CaptureLedger | null) => void;
 }
 
 function pieces(list: PieceSymbol[], color: 'w' | 'b'): HTMLElement {
-  if (list.length === 0) return el('span', { class: 'capture-empty', text: '—' });
-  return el('span', { class: 'capture-pieces' }, list.map((type) => (
-    el('span', { class: `capture-piece ${color}`, text: GLYPH[type] ?? '?' })
+  const testId = color === 'b' ? 'capture-black' : 'capture-white';
+  const sideName = color === 'b' ? '黑方' : '白方';
+
+  if (list.length === 0) {
+    return el('span', {
+      class: 'capture-empty',
+      text: '—',
+      attrs: { 'data-testid': testId, 'aria-label': `${sideName}没有被吃子` },
+    });
+  }
+
+  return el('span', {
+    class: 'capture-pieces',
+    attrs: {
+      'data-testid': testId,
+      'aria-label': `${sideName}被吃：${list.map((type) => PIECE_NAME[type]).join('、')}`,
+    },
+  }, list.map((type) => (
+    el('span', {
+      class: `capture-piece ${color}`,
+      text: GLYPH[type] ?? '?',
+      attrs: { 'aria-hidden': 'true' },
+    })
   )));
 }
 

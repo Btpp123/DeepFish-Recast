@@ -1,6 +1,6 @@
 import { Chess } from 'chess.js';
 
-import { terminalScore } from '@deepfish/chess-core';
+import { compactScore, evalLabel, sideOf, terminalScore } from '@deepfish/chess-core';
 import type { AnalyzeResult } from '@deepfish/contracts';
 
 import { fetchHealth } from '../api/client.js';
@@ -217,11 +217,15 @@ export function createAppShell(root: HTMLElement): void {
     });
 
     const evalScore = currentEval(state);
-    evalBar.update(
-      evalScore?.type === 'cp' ? evalScore.value : null,
-      evalScore?.type === 'mate' ? evalScore.value : null,
-      state.flip,
-    );
+    const evalCp = evalScore?.type === 'cp' ? evalScore.value : null;
+    const evalMate = evalScore?.type === 'mate' ? evalScore.value : null;
+    evalBar.update(evalCp, evalMate, state.flip);
+
+    const evalText = evalScore ? compactScore(evalCp, evalMate) : '—';
+    const evalSide = sideOf(evalCp, evalMate);
+    const evalTitle = evalScore
+      ? `${evalLabel(evalCp, evalMate)}${evalScore.type === 'cp' ? `（${evalScore.text}）` : ''}`
+      : '还没有评估';
 
     curve.render({
       evals: state.evals,
@@ -260,6 +264,9 @@ export function createAppShell(root: HTMLElement): void {
       flip: state.flip,
       status: describePosition(fen),
       counter: currentCounter(state),
+      evalText,
+      evalSide,
+      evalTitle,
     });
     inspector.render(state, fen, ledger);
     topbar.render(state);

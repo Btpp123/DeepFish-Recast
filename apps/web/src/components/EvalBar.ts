@@ -1,4 +1,4 @@
-import { compactScore, normFromScore, sideOf, whiteFraction } from '@deepfish/chess-core';
+import { compactScore, normFromScore, whiteFraction } from '@deepfish/chess-core';
 
 import { el } from '../ui/dom.js';
 
@@ -9,11 +9,10 @@ export interface EvalBarHandle {
 
 export function createEvalBar(): EvalBarHandle {
   const white = el('div', { class: 'eval-bar-white' });
-  const label = el('div', { class: 'eval-bar-score', text: '—' });
   const element = el('div', {
     class: 'eval-bar',
-    attrs: { 'aria-label': '局势条' },
-  }, [white, label]);
+    attrs: { role: 'img', 'aria-label': '局势条' },
+  }, [white]);
 
   return {
     element,
@@ -27,8 +26,13 @@ export function createEvalBar(): EvalBarHandle {
       white.style.height = `${(fraction * 100).toFixed(2)}%`;
 
       const unknown = scoreCp === null && scoreMate === null;
-      label.textContent = unknown ? '—' : compactScore(scoreCp, scoreMate);
-      label.dataset.side = sideOf(scoreCp, scoreMate);
+      const percent = Math.round(fraction * 100);
+      element.setAttribute(
+        'aria-label',
+        unknown
+          ? '局势条，暂无评分'
+          : `局势条，白方占 ${percent}%，评分 ${compactScore(scoreCp, scoreMate)}`,
+      );
     },
   };
 }

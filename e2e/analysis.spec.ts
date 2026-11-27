@@ -97,7 +97,24 @@ test('auto-scan fills the curve and analysis shows candidates and arrows', async
   await loadScholar(page);
 
   await expect(page.getByTestId('curve-line')).toBeVisible();
-  await expect(page.locator('.eval-bar-score')).toContainText('+1.6');
+  await expect(page.getByTestId('eval-score')).toContainText('+1.6');
+
+  const evalValueSize = await page
+    .getByTestId('eval-score')
+    .locator('.eval-chip-value')
+    .evaluate((node) => Number.parseFloat(getComputedStyle(node).fontSize));
+  expect(evalValueSize).toBeGreaterThanOrEqual(12);
+
+  await expect(page.getByTestId('capture-black')).toContainText('♟');
+  const blackPieceStyle = await page
+    .locator('.capture-piece.b')
+    .first()
+    .evaluate((node) => {
+      const style = getComputedStyle(node);
+      return { background: style.backgroundColor, color: style.color };
+    });
+  expect(blackPieceStyle.background).toBe('rgb(217, 203, 176)');
+  expect(blackPieceStyle.color).toBe('rgb(26, 33, 28)');
 
   const curve = page.getByTestId('curve-svg');
   await curve.scrollIntoViewIfNeeded();
@@ -107,7 +124,7 @@ test('auto-scan fills the curve and analysis shows candidates and arrows', async
 
   await page.mouse.click(box.x + 2, box.y + box.height / 2);
   await expect(page.getByTestId('board-controls')).toContainText('轮到白方');
-  await expect(page.locator('.eval-bar-score')).toContainText('+0.2');
+  await expect(page.getByTestId('eval-score')).toContainText('+0.2');
 
   await page.getByTestId('analyze-button').click();
   await expect(page.getByTestId('analysis-best')).toContainText('e4');
