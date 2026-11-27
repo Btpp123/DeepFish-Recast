@@ -13,19 +13,20 @@
 
 ## 当前状态
 
-**阶段 3 已完成：后端拆分、Stockfish 接入与 API 契约。**
+**阶段 4 已完成：前端主工作台。**
 
 已落地：
 
 - npm workspaces：`apps/server`、`apps/web`、`packages/contracts`、`packages/chess-core`。
-- `packages/chess-core`：PGN 解析（lichess 双评注、变着、FEN 头、升变）、棋子时间线、吃子账、评分归一化。
+- `packages/chess-core`：PGN 解析（lichess 双评注、变着、FEN 头、升变）、棋子时间线、吃子账、评分归一化、回合分组。
 - 后端拆分：`routes/health|analyze|evaluate`、`engine/stockfish` 串行队列、`llm/status|scrub`、日志白名单。
-- `GET /api/health`、`POST /api/analyze`、`POST /api/evaluate` 统一使用共享契约与错误码。
-- `npm run check:secrets`：扫描构建产物中的密钥与 `sk-` 模式。
-- 契约、领域与 API 测试：`npm test` 41 项通过；`npm run typecheck`、`npm run build` 通过。
+- 前端主工作台：真实棋盘与棋子动画、翻页、键盘、翻转、吃子栏、着法列表、检查器、导入弹层。
+- 五种基础状态：空态、解析中、解析失败、就绪、终局；健康状态接入顶栏。
+- 测试：`npm test` 43 项通过；Playwright 15 项通过（桌面 / 平板 / 窄屏）。
+- `npm run typecheck`、`npm run build`、`npm run check:secrets` 均通过。
 - 已用真实 Stockfish 验证 `/api/analyze`：开局返回 `e4`、评分与候选路线。
 
-仍在后续阶段：前端接线、讲棋链路（`/api/explain`）与 E2E。
+仍在后续阶段：评估与分析面板接线、讲棋链路、支线与导出、设置与可访问性收口。
 
 文档：
 
@@ -102,7 +103,8 @@ deepfish-v2/
 | `npm run test` | 契约、领域与 API 测试 | 可用 |
 | `npm run test:core` | 仅 PGN / 时间线 / 评分测试 | 可用 |
 | `npm run test:api` | 仅 API 契约测试（含引擎形状） | 可用 |
-| `npm run test:e2e` | 浏览器端到端（桌面 + 平板 + 窄屏） | 规划中 |
+| `npm run test:e2e` | 浏览器端到端（桌面 + 平板 + 窄屏） | 可用 |
+| `npm run test:e2e:desktop` | 仅桌面端到端 | 可用 |
 | `npm run check:secrets` | 扫描构建产物与日志中是否出现密钥 | 可用 |
 | `npm run check:copy` | 检查界面是否出现未解释的引擎术语 | 规划中 |
 | `npm run check:docs` | 检查 README 声明、文档链接与命令表 | 规划中 |
