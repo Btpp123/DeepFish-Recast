@@ -1,0 +1,26 @@
+{
+  "name": "deepfish-v2",
+  "version": "2.0.0-alpha.1",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev": "concurrently -k -n api,web -c green,cyan \"npm:dev:api\" \"npm:dev:web\"",
+    "dev:api": "npm run dev -w @deepfish/server",
+    "dev:web": "npm run dev -w @deepfish/web",
+    "build": "npm run build -w @deepfish/web",
+    "start": "npm run start -w @deepfish/server",
+    "typecheck": "npm run typecheck -w @deepfish/contracts && npm run typecheck -w @deepfish/server && npm run typecheck -w @deepfish/web",
+    "test": "node --import tsx --test packages/contracts/test/contracts.test.ts apps/server/test/health.test.ts",
+    "test:api": "node --import tsx --test apps/server/test/health.test.ts"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.2",
+    "concurrently": "^9.1.2",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.2"
+  }
+}

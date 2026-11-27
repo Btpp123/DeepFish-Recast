@@ -1,0 +1,51 @@
+{
+  "fen": "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1",
+  "beforeFen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+  "ply": 1,
+  "san": "e4",
+  "color": "w",
+  "engine": {
+    "score": {
+      "type": "cp",
+      "value": 20,
+      "text": "+0.20"
+    },
+    "best": {
+      "uci": "c7c5",
+      "san": "c5",
+      "from": "c7",
+      "to": "c5"
+    },
+    "bestBeforeSan": "e4",
+    "pvSan": ["c5", "Nf3"],
+    "alternatives": [],
+    "depth": 18
+  },
+  "engineBefore": {
+    "score": {
+      "type": "cp",
+      "value": 28,
+      "text": "+0.28"
+    },
+    "best": {
+      "uci": "e2e4",
+      "san": "e4",
+      "from": "e2",
+      "to": "e4"
+    },
+    "pvSan": ["e4", "c5"],
+    "alternatives": [],
+    "depth": 18
+  },
+  "swing": {
+    "beforeCp": 28,
+    "beforeMate": null,
+    "afterCp": 20,
+    "afterMate": null
+  },
+  "opening": ["e4"],
+  "history": [],
+  "annotation": "",
+  "recap": [],
+  "gameOver": false
+}

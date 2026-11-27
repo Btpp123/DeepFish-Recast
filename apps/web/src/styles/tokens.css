@@ -1,0 +1,44 @@
+:root {
+  color-scheme: dark;
+
+  --bg: #0f1311;
+  --surface: #151a17;
+  --surface-2: #1b211d;
+  --surface-3: #202822;
+  --line: #2a332d;
+  --line-strong: #3a463e;
+
+  --text: #e9eeea;
+  --text-muted: #98a49c;
+  --text-dim: #6f7c74;
+
+  --accent: #e3a45f;
+  --accent-ink: #1a1206;
+  --coach: #8fb3cc;
+
+  --good: #6fbf9a;
+  --warn: #d9b36a;
+  --bad: #d97a7a;
+
+  --board-light: #d9cbb0;
+  --board-dark: #6f7f68;
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+  --space-7: 48px;
+
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+
+  --font-ui: system-ui, "Segoe UI", "Noto Sans SC", "Microsoft YaHei", sans-serif;
+  --font-mono: ui-monospace, "Cascadia Mono", Consolas, monospace;
+
+  --dur-fast: 120ms;
+  --dur-move: 180ms;
+  --ease-out: cubic-bezier(0.22, 0.61, 0.36, 1);
+}

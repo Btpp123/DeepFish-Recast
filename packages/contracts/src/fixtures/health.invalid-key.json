@@ -1,0 +1,15 @@
+{
+  "ok": true,
+  "data": {
+    "server": "ok",
+    "version": "2.0.0-alpha.1",
+    "engine": {
+      "available": true
+    },
+    "llm": {
+      "configured": true,
+      "keyLength": 35,
+      "keyPreview": "sk-***"
+    }
+  }
+}

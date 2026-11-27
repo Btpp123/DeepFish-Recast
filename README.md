@@ -1,0 +1,118 @@
+# DeepFish v2
+
+国际象棋 PGN 复盘工具：**Stockfish 算棋，DeepSeek 讲棋**。  
+面向懂规则、能下完一盘、但看不懂引擎数字的业余棋手。
+
+> **这是 DeepFish v1 的重写版（rewrite），不是 v1 的增量修改。**
+>
+> v1 仓库：<https://github.com/Btpp123/DeepFish>
+>
+> v2 在一个空工作区内从零重建：重新设计信息架构与设计系统、把单体逻辑拆成单一职责模块、
+> 用共享契约替换“前后端字段靠猜”、并补上可勾选、可命令验证的验收标准。
+> v1 只作为**功能样本与问题样本**保留，不直接搬代码。
+
+## 当前状态
+
+**阶段 1 已完成：工程骨架、共享契约、健康检查与三区空壳界面。**
+
+已落地：
+
+- npm workspaces：`apps/server`、`apps/web`、`packages/contracts`。
+- `GET /api/health` 按新契约返回，且只暴露 `llm.configured`。
+- 三区工作台空壳：棋盘区、着法区、此刻检查器；桌面/平板/窄屏布局。
+- 契约测试与 API 测试：`npm test` 9 项通过；`npm run typecheck`、`npm run build` 通过。
+
+仍在后续阶段：PGN 解析、棋盘交互、Stockfish 接入、讲棋链路、E2E 与密钥扫描。
+
+文档：
+
+- [需求分析与重构方案](docs/需求分析与重构方案.md)
+- [验收清单](docs/验收清单.md)
+
+## 产品边界
+
+DeepFish 只做一件事：把一盘 PGN 变成业余棋手看得懂的复盘。
+
+- **Stockfish 负责“是什么”**：评分、最佳着法、候选路线、局面事实。
+- **DeepSeek 负责“为什么”**：用大白话解释意图、失误和更好的选择。
+- **代码负责确定性**：所有数字、格子关系、前后变化都来自引擎输出或规则复算，模型不自行产生。
+- **讲不清就留白**：宁可少说，不能说错。
+
+## 重写要解决的三个问题
+
+1. **界面乱**：v1 是单页两栏，载入、着法、分析、设置全堆在右栏；没有层次、留白、空态与错误态，窄屏体验差。
+2. **冗余与耦合**：v1 的 `app.js` 约 2.8k 行，状态、DOM、网络、支线、导出、缓存混在一起；重复工具函数多套；接口字段靠两端各自手写。
+3. **没有验收标准**：v1 有大量断言脚本，但没有一份“做完没有”的可勾选清单。
+
+## 规划技术栈
+
+| 层 | 选型 | 约束 |
+|---|---|---|
+| 后端 | Node.js + Express + TypeScript | 密钥只在本机后端 |
+| 前端 | Vite + 原生 TypeScript 组件 | 不引入 React/Vue 等重型 UI 框架 |
+| 棋规 | `chess.js`（npm 依赖，Vite 打包） | 不再维护浏览器端副本 |
+| 引擎 | Stockfish UCI 子进程 | 复用串行队列、MultiPV、软超时 |
+| 契约 | 共享 `packages/contracts` + 运行时校验 | 前后端同一份类型与校验 |
+| 测试 | Node 原生测试 + Playwright | 不依赖 CDN、不依赖外网 |
+
+## 安全基线
+
+- `DEEPSEEK_API_KEY` 只放在本机 `.env`，`.env` 被 `.gitignore` 排除。
+- 浏览器只请求同源 `/api/*`，不接触密钥，也不直连 DeepSeek。
+- 密钥**只出现在后端构造请求头的那一行**。
+- `/api/health` 只回答 `llm.configured: boolean`，**不返回长度、打码预览、前后缀或任何派生值**。
+- 日志采用白名单字段，禁止打印请求头、密钥、完整上游响应。
+- 本仓库不包含 v1 的 `.env`，也不包含任何真实密钥；开发者需要自行新建并填写。
+
+## Stockfish
+
+引擎二进制约 100 MB，**不进版本库**。
+
+1. 从 <https://stockfishchess.org/download/> 下载 Windows x86-64 版本。
+2. 解压后放到 `stockfish/stockfish-windows-x86-64-universal.exe`。
+3. 或用 `STOCKFISH_PATH` 指向你自己的引擎。
+
+没有引擎也能启动：看棋谱、翻页照常，讲解仍可用但没有引擎数字；只有“算棋”相关功能显示为不可用。
+
+## 目录（规划）
+
+```text
+deepfish-v2/
+  apps/
+    server/          Express API、Stockfish 驱动、DeepSeek 客户端、讲棋事实与提示词
+    web/             Vite + 原生 TS 组件、设计系统、状态管理
+  packages/
+    contracts/       前后端共享的请求/响应类型与运行时校验
+    chess-core/      PGN 解析、时间线、评分归一化等纯逻辑
+  stockfish/         引擎二进制（gitignore）
+  docs/              需求、方案、验收清单
+  .env.example       配置模板（不含真实密钥）
+```
+
+## 规划中的常用命令
+
+| 命令 | 用途 | 状态 |
+|---|---|---|
+| `npm run dev` | 同时启动 API（3001）与 Vite（5173） | 可用 |
+| `npm run build` | 构建前端静态产物 | 可用 |
+| `npm run typecheck` | 三个 workspace 的 TypeScript 检查 | 可用 |
+| `npm run test` | 契约与 API 测试 | 可用 |
+| `npm run test:api` | 仅 API 契约测试 | 可用 |
+| `npm run test:e2e` | 浏览器端到端（桌面 + 平板 + 窄屏） | 规划中 |
+| `npm run check:secrets` | 扫描响应、日志、构建产物中是否出现密钥 | 规划中 |
+| `npm run check:copy` | 检查界面是否出现未解释的引擎术语 | 规划中 |
+| `npm run check:docs` | 检查 README 声明、文档链接与命令表 | 规划中 |
+
+## 与 v1 的关系
+
+| 保留 | 重写 |
+|---|---|
+| Stockfish UCI 队列与软超时语义 | 信息架构与全部界面 |
+| chess.js 规则、PGN 解析经验 | 模块边界与状态管理 |
+| 讲棋“事实 / 讲述”分工 | 接口契约与前后端共享类型 |
+| 支线与 PGN 变着导出 | 测试组织与验收方式 |
+| 密钥不落浏览器的原则 | 密钥状态接口（移除长度与打码预览） |
+
+## 许可
+
+沿用 v1 的 MIT 许可。

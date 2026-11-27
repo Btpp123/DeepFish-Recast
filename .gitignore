@@ -1,0 +1,16 @@
+node_modules/
+dist/
+coverage/
+
+.env
+.env.*
+!.env.example
+
+stockfish/*.exe
+stockfish/**/*.exe
+!stockfish/.gitkeep
+
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db
