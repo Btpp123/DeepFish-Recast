@@ -13,17 +13,19 @@
 
 ## 当前状态
 
-**阶段 2 已完成：工程骨架、共享契约、领域核心与三区空壳界面。**
+**阶段 3 已完成：后端拆分、Stockfish 接入与 API 契约。**
 
 已落地：
 
 - npm workspaces：`apps/server`、`apps/web`、`packages/contracts`、`packages/chess-core`。
-- `GET /api/health` 按新契约返回，且只暴露 `llm.configured`。
 - `packages/chess-core`：PGN 解析（lichess 双评注、变着、FEN 头、升变）、棋子时间线、吃子账、评分归一化。
-- 三区工作台空壳：棋盘区、着法区、此刻检查器；桌面/平板/窄屏布局。
-- 契约、领域与 API 测试：`npm test` 29 项通过；`npm run typecheck`、`npm run build` 通过。
+- 后端拆分：`routes/health|analyze|evaluate`、`engine/stockfish` 串行队列、`llm/status|scrub`、日志白名单。
+- `GET /api/health`、`POST /api/analyze`、`POST /api/evaluate` 统一使用共享契约与错误码。
+- `npm run check:secrets`：扫描构建产物中的密钥与 `sk-` 模式。
+- 契约、领域与 API 测试：`npm test` 41 项通过；`npm run typecheck`、`npm run build` 通过。
+- 已用真实 Stockfish 验证 `/api/analyze`：开局返回 `e4`、评分与候选路线。
 
-仍在后续阶段：棋盘交互、Stockfish 接入、讲棋链路、E2E 与密钥扫描。
+仍在后续阶段：前端接线、讲棋链路（`/api/explain`）与 E2E。
 
 文档：
 
@@ -99,9 +101,9 @@ deepfish-v2/
 | `npm run typecheck` | 三个 workspace 的 TypeScript 检查 | 可用 |
 | `npm run test` | 契约、领域与 API 测试 | 可用 |
 | `npm run test:core` | 仅 PGN / 时间线 / 评分测试 | 可用 |
-| `npm run test:api` | 仅 API 契约测试 | 可用 |
+| `npm run test:api` | 仅 API 契约测试（含引擎形状） | 可用 |
 | `npm run test:e2e` | 浏览器端到端（桌面 + 平板 + 窄屏） | 规划中 |
-| `npm run check:secrets` | 扫描响应、日志、构建产物中是否出现密钥 | 规划中 |
+| `npm run check:secrets` | 扫描构建产物与日志中是否出现密钥 | 可用 |
 | `npm run check:copy` | 检查界面是否出现未解释的引擎术语 | 规划中 |
 | `npm run check:docs` | 检查 README 声明、文档链接与命令表 | 规划中 |
 

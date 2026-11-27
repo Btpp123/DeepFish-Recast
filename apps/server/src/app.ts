@@ -1,10 +1,20 @@
 import express from 'express';
 import type { ErrorRequestHandler, Express } from 'express';
 
+import { getEngine } from './engine/index.js';
+import type { EngineService } from './engine/types.js';
 import { errorBody, sendError } from './http/respond.js';
+import { logError } from './logger.js';
+import { createAnalyzeRouter } from './routes/analyze.js';
+import { createEvaluateRouter } from './routes/evaluate.js';
 import { createHealthRouter } from './routes/health.js';
 
-export function createApp(): Express {
+export interface AppDependencies {
+  engine?: EngineService;
+}
+
+export function createApp(dependencies: AppDependencies = {}): Express {
+  const engine = dependencies.engine ?? getEngine();
   const app = express();
   app.disable('x-powered-by');
 
@@ -14,7 +24,9 @@ export function createApp(): Express {
     next();
   });
 
-  app.use('/api', createHealthRouter());
+  app.use('/api', createHealthRouter(engine));
+  app.use('/api', createAnalyzeRouter(engine));
+  app.use('/api', createEvaluateRouter(engine));
 
   app.use((req, res) => {
     sendError(
@@ -26,8 +38,7 @@ export function createApp(): Express {
 
   const errorHandler: ErrorRequestHandler = (err, _req, res, _next) => {
     const message = err instanceof Error ? err.message : 'unknown error';
-    // 只记录错误类型与消息，不打印请求头、请求体或任何密钥。
-    console.error('[server] INTERNAL_ERROR', message);
+    logError('server', 'INTERNAL_ERROR', message);
     sendError(res, 500, errorBody('INTERNAL_ERROR', '服务器内部错误，请稍后重试'));
   };
   app.use(errorHandler);

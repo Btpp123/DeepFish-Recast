@@ -1,4 +1,3 @@
-import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -21,7 +20,14 @@ export interface RuntimeConfig {
   port: number;
   version: string;
   enginePath: string;
-  llmConfigured: boolean;
+  sfThreads: number;
+  sfHashMb: number;
+  sfTimeoutMs: number;
+}
+
+function positiveInt(value: string | undefined, fallback: number): number {
+  const number = Number(value);
+  return Number.isInteger(number) && number > 0 ? number : fallback;
 }
 
 /**
@@ -31,23 +37,16 @@ export interface RuntimeConfig {
 export function getRuntimeConfig(): RuntimeConfig {
   loadEnv();
 
-  const rawPort = Number(process.env.PORT ?? 3001);
   const engineFromEnv = process.env.STOCKFISH_PATH?.trim();
 
   return {
     host: process.env.HOST?.trim() || '127.0.0.1',
-    port: Number.isInteger(rawPort) && rawPort > 0 ? rawPort : 3001,
+    port: positiveInt(process.env.PORT, 3001),
     version: process.env.npm_package_version || '2.0.0-alpha.1',
     enginePath: engineFromEnv
       || path.join(REPO_ROOT, 'stockfish', 'stockfish-windows-x86-64-universal.exe'),
-    llmConfigured: Boolean(process.env.DEEPSEEK_API_KEY?.trim()),
+    sfThreads: positiveInt(process.env.SF_THREADS, 2),
+    sfHashMb: positiveInt(process.env.SF_HASH, 128),
+    sfTimeoutMs: positiveInt(process.env.SF_TIMEOUT, 30000),
   };
-}
-
-export function engineAvailable(): boolean {
-  try {
-    return fs.existsSync(getRuntimeConfig().enginePath);
-  } catch {
-    return false;
-  }
 }
