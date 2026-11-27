@@ -241,6 +241,9 @@ export class StockfishEngine implements EngineService {
     }
     this.proc = null;
     this.outBuf = '';
+    this.starting = null;
+    this.uciWaiters = [];
+    this.readyWaiters = [];
   }
 
   private send(command: string): void {
