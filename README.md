@@ -13,22 +13,25 @@
 
 ## 当前状态
 
-**阶段 5 已完成：整局评估与单步分析。**
+**阶段 6 已完成：DeepSeek 讲棋链路。**
 
 已落地：
 
 - npm workspaces：`apps/server`、`apps/web`、`packages/contracts`、`packages/chess-core`。
 - `packages/chess-core`：PGN 解析（lichess 双评注、变着、FEN 头、升变）、棋子时间线、吃子账、评分归一化、回合分组。
-- 后端拆分：`routes/health|analyze|evaluate`、`engine/stockfish` 串行队列、终局本地判定、`llm/status|scrub`、日志白名单。
+- 后端拆分：`routes/health|analyze|evaluate|explain`、`engine/stockfish` 串行队列、终局本地判定、`llm` 客户端、日志白名单。
 - 前端主工作台：真实棋盘与棋子动画、翻页、键盘、翻转、吃子栏、着法列表、检查器、导入弹层。
 - 整局评估：自动分批扫描、评估曲线、局势条、进度、点击跳转、扫描中断重试。
-- 单步分析：评分、最佳着法、3 条候选、假想线、深度/节点/耗时、棋盘箭头、旧结果不覆盖新结果。
+- 单步分析：评分、最佳着法、3 条候选、假想线、深度/节点/耗时、棋盘箭头。
+- 讲棋：按规则复算事实、四段式提示词、通用知识、DeepSeek 调用、错误分类与重试、前端缓存、最近 5 条要点记忆。
 - 五种基础状态：空态、解析中、解析失败、就绪、终局；健康状态接入顶栏。
-- 测试：`npm test` 45 项通过；Playwright 21 项通过（桌面 / 平板 / 窄屏）。
+- 测试：`npm test` 55 项通过；Playwright 27 项通过（桌面 / 平板 / 窄屏）；`npm run test:prompt` 6 项通过。
 - `npm run typecheck`、`npm run build`、`npm run check:secrets` 均通过。
-- 已用真实 Stockfish 验证整局扫描与单步分析：开局返回 `e4`、候选与箭头。
+- 已用真实 Stockfish 验证整局扫描与单步分析；讲棋链路用本地 OpenAI 兼容端点验证了完整 HTTP 路径。
 
-仍在后续阶段：讲棋链路、支线与导出、设置与可访问性收口。
+仍在后续阶段：支线与导出、设置与可访问性收口、最终验收与加固。
+
+> 讲棋需要 `.env` 中的 `DEEPSEEK_API_KEY`。没配置时界面会明确提示，其余功能照常。
 
 文档：
 
@@ -115,7 +118,8 @@ deepfish-v2/
 | `npm run typecheck` | 三个 workspace 的 TypeScript 检查 | 可用 |
 | `npm run test` | 契约、领域与 API 测试 | 可用 |
 | `npm run test:core` | 仅 PGN / 时间线 / 评分测试 | 可用 |
-| `npm run test:api` | 仅 API 契约测试（含引擎形状） | 可用 |
+| `npm run test:api` | 仅 API 契约测试（含引擎形状与讲棋） | 可用 |
+| `npm run test:prompt` | 讲棋提示词黄金快照与错误分支 | 可用 |
 | `npm run test:e2e` | 浏览器端到端（桌面 + 平板 + 窄屏） | 可用 |
 | `npm run test:e2e:desktop` | 仅桌面端到端 | 可用 |
 | `npm run check:secrets` | 扫描构建产物与日志中是否出现密钥 | 可用 |

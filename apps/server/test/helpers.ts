@@ -2,12 +2,14 @@ import type { AddressInfo } from 'node:net';
 
 import { createApp } from '../src/app.js';
 import type { EngineService } from '../src/engine/types.js';
+import type { LlmService } from '../src/llm/types.js';
 
 export async function withServer(
   engine: EngineService,
   run: (baseUrl: string) => Promise<void>,
+  llm?: LlmService,
 ): Promise<void> {
-  const server = createApp({ engine }).listen(0, '127.0.0.1');
+  const server = createApp({ engine, ...(llm ? { llm } : {}) }).listen(0, '127.0.0.1');
   await new Promise<void>((resolve, reject) => {
     server.once('listening', resolve);
     server.once('error', reject);

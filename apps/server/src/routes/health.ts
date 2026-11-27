@@ -5,10 +5,10 @@ import type { HealthData } from '@deepfish/contracts';
 
 import { getRuntimeConfig } from '../config/env.js';
 import type { EngineService } from '../engine/types.js';
-import { getLlmStatus } from '../llm/status.js';
 import { sendOk } from '../http/respond.js';
+import type { LlmService } from '../llm/types.js';
 
-export function createHealthRouter(engine: EngineService): Router {
+export function createHealthRouter(engine: EngineService, llm: LlmService): Router {
   const router = Router();
 
   router.get('/health', (_req, res) => {
@@ -17,7 +17,7 @@ export function createHealthRouter(engine: EngineService): Router {
       server: 'ok',
       version: config.version,
       engine: { available: engine.isAvailable() },
-      llm: getLlmStatus(),
+      llm: { configured: llm.isConfigured() },
     };
 
     // 防御性校验：以后若有人往响应里加了敏感字段，开发期会立刻报错。

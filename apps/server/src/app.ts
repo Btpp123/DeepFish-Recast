@@ -4,17 +4,22 @@ import type { ErrorRequestHandler, Express } from 'express';
 import { getEngine } from './engine/index.js';
 import type { EngineService } from './engine/types.js';
 import { errorBody, sendError } from './http/respond.js';
+import { getLlm } from './llm/index.js';
+import type { LlmService } from './llm/types.js';
 import { logError } from './logger.js';
 import { createAnalyzeRouter } from './routes/analyze.js';
 import { createEvaluateRouter } from './routes/evaluate.js';
+import { createExplainRouter } from './routes/explain.js';
 import { createHealthRouter } from './routes/health.js';
 
 export interface AppDependencies {
   engine?: EngineService;
+  llm?: LlmService;
 }
 
 export function createApp(dependencies: AppDependencies = {}): Express {
   const engine = dependencies.engine ?? getEngine();
+  const llm = dependencies.llm ?? getLlm();
   const app = express();
   app.disable('x-powered-by');
 
@@ -24,9 +29,10 @@ export function createApp(dependencies: AppDependencies = {}): Express {
     next();
   });
 
-  app.use('/api', createHealthRouter(engine));
+  app.use('/api', createHealthRouter(engine, llm));
   app.use('/api', createAnalyzeRouter(engine));
   app.use('/api', createEvaluateRouter(engine));
+  app.use('/api', createExplainRouter(engine, llm));
 
   app.use((req, res) => {
     sendError(

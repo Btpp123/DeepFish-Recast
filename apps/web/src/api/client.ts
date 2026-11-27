@@ -2,12 +2,15 @@ import {
   analyzeResultSchema,
   apiResponseSchema,
   evaluateDataSchema,
+  explainDataSchema,
   healthDataSchema,
 } from '@deepfish/contracts';
 import type {
   AnalyzeResult,
   ApiResponse,
   EvaluateData,
+  ExplainData,
+  ExplainRequest,
   HealthData,
 } from '@deepfish/contracts';
 import type { z } from 'zod';
@@ -100,4 +103,10 @@ export function evaluatePositions(
   depth = 10,
 ): Promise<ApiResponse<EvaluateData>> {
   return postApi('/api/evaluate', { fens, depth }, evaluateDataSchema);
+}
+
+export function explainPosition(
+  request: ExplainRequest,
+): Promise<ApiResponse<ExplainData>> {
+  return postApi('/api/explain', request, explainDataSchema);
 }

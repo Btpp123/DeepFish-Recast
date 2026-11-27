@@ -1,14 +1,28 @@
-import { buildTimeline, captureLedger, parsePgn, verifyTimeline } from '@deepfish/chess-core';
+import { Chess } from 'chess.js';
+
+import {
+  buildTimeline,
+  captureLedger,
+  parsePgn,
+  terminalScore,
+  verifyTimeline,
+} from '@deepfish/chess-core';
 import type { CaptureLedger, TimelineFrame } from '@deepfish/chess-core';
 import type {
   AnalyzeResult,
   ApiError,
+  ExplainData,
+  ExplainRequest,
   GameDoc,
   MoveNode,
   Score,
 } from '@deepfish/contracts';
 
-import { analyzePosition, evaluatePositions } from '../api/client.js';
+import {
+  analyzePosition,
+  evaluatePositions,
+  explainPosition,
+} from '../api/client.js';
 
 export type Phase = 'empty' | 'loading' | 'ready' | 'error';
 export type InspectorTab = 'overview' | 'engine' | 'coach';
@@ -35,6 +49,19 @@ export interface ScanState {
   error: ApiError | null;
 }
 
+export interface ExplainState {
+  status: 'idle' | 'loading' | 'success' | 'error';
+  fen: string | null;
+  data: ExplainData | null;
+  error: ApiError | null;
+}
+
+export interface RecapPoint {
+  ply: number;
+  san: string;
+  text: string;
+}
+
 export interface AppState {
   phase: Phase;
   importing: boolean;
@@ -50,6 +77,8 @@ export interface AppState {
   evals: Array<Score | null>;
   scan: ScanState;
   analysis: AnalysisState;
+  explain: ExplainState;
+  recap: RecapPoint[];
 }
 
 type Listener = (state: AppState) => void;
@@ -67,9 +96,17 @@ export interface Store {
   setHealth: (health: HealthState) => void;
   startScan: () => Promise<void>;
   analyzeCurrent: () => Promise<void>;
+  explainCurrent: () => Promise<void>;
 }
 
 const IDLE_ANALYSIS: AnalysisState = {
+  status: 'idle',
+  fen: null,
+  data: null,
+  error: null,
+};
+
+const IDLE_EXPLAIN: ExplainState = {
   status: 'idle',
   fen: null,
   data: null,
@@ -102,6 +139,8 @@ const initialState: AppState = {
     error: null,
   },
   analysis: IDLE_ANALYSIS,
+  explain: IDLE_EXPLAIN,
+  recap: [],
 };
 
 function yieldToBrowser(): Promise<void> {
@@ -113,6 +152,8 @@ export function createStore(): Store {
   const listeners = new Set<Listener>();
   let scanRunId = 0;
   let analysisRunId = 0;
+  let explainRunId = 0;
+  const explainCache = new Map<string, ExplainData>();
 
   function patch(partial: Partial<AppState>): void {
     state = { ...state, ...partial };
@@ -169,6 +210,8 @@ export function createStore(): Store {
 
       scanRunId++;
       analysisRunId++;
+      explainRunId++;
+      explainCache.clear();
       const nextGameId = state.gameId + 1;
 
       patch({
@@ -190,6 +233,8 @@ export function createStore(): Store {
           error: null,
         },
         analysis: IDLE_ANALYSIS,
+        explain: IDLE_EXPLAIN,
+        recap: [],
       });
       return true;
     },
@@ -302,6 +347,7 @@ export function createStore(): Store {
       const fen = currentFen(state);
       const game = state.game;
       if (!fen || !game || !state.health.engineAvailable) return;
+      if (state.analysis.status === 'loading' && state.analysis.fen === fen) return;
 
       const gameId = state.gameId;
       const evalIndex = state.cursor + 1;
@@ -335,6 +381,93 @@ export function createStore(): Store {
       patch({
         analysis: { status: 'success', fen, data: response.data, error: null },
         evals,
+      });
+    },
+
+    async explainCurrent() {
+      const game = state.game;
+      const move = currentMove(state);
+      if (!game || !move) return;
+
+      const fen = move.afterFen;
+      if (!state.health.llmConfigured) {
+        patch({
+          tab: 'coach',
+          explain: {
+            status: 'error',
+            fen,
+            data: null,
+            error: {
+              code: 'NO_KEY',
+              message: '还没有配置 DeepSeek 密钥',
+              hint: '在 .env 中填写 DEEPSEEK_API_KEY 后重启服务',
+            },
+          },
+        });
+        return;
+      }
+
+      const cached = explainCache.get(fen);
+      if (cached) {
+        patch({
+          tab: 'coach',
+          explain: { status: 'success', fen, data: cached, error: null },
+        });
+        return;
+      }
+
+      if (state.explain.status === 'loading' && state.explain.fen === fen) return;
+
+      const prev = state.cursor > 0 ? game.moves[state.cursor - 1] : null;
+      const color = move.beforeFen.trim().split(/\s+/)[1] === 'b' ? 'b' : 'w';
+      const request: ExplainRequest = {
+        fen,
+        beforeFen: move.beforeFen,
+        ...(prev ? { prevFen: prev.beforeFen, prevSan: prev.san } : {}),
+        ply: move.ply,
+        san: move.san,
+        color,
+        opening: game.moves.slice(0, Math.min(state.cursor, 12)).map((item) => item.san),
+        history: game.moves
+          .slice(Math.max(0, state.cursor - 10), state.cursor)
+          .map((item) => item.san),
+        ...(move.annotation.comment
+          ? { annotation: move.annotation.comment.slice(0, 400) }
+          : {}),
+        recap: state.recap.slice(-5),
+        gameOver: terminalScore(new Chess(fen)) !== null,
+      };
+
+      const gameId = state.gameId;
+      const runId = ++explainRunId;
+
+      patch({
+        tab: 'coach',
+        explain: { status: 'loading', fen, data: null, error: null },
+      });
+
+      const response = await explainPosition(request);
+
+      if (runId !== explainRunId || state.gameId !== gameId) return;
+
+      if (!response.ok) {
+        patch({
+          explain: { status: 'error', fen, data: null, error: response.error },
+        });
+        return;
+      }
+
+      explainCache.set(fen, response.data);
+      const recap = response.data.point
+        ? [
+          ...state.recap,
+          { ply: move.ply, san: move.san, text: response.data.point },
+        ].slice(-5)
+        : state.recap;
+
+      patch({
+        explain: { status: 'success', fen, data: response.data, error: null },
+        recap,
       });
     },
   };
@@ -374,6 +507,14 @@ export function analysisForFen(
 ): AnalysisState {
   if (!fen || state.analysis.fen !== fen) return IDLE_ANALYSIS;
   return state.analysis;
+}
+
+export function explainForFen(
+  state: AppState,
+  fen: string | null,
+): ExplainState {
+  if (!fen || state.explain.fen !== fen) return IDLE_EXPLAIN;
+  return state.explain;
 }
 
 /** 优先用手动分析的深评分；没有就退回整局扫描的评分。 */

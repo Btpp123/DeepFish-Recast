@@ -960,6 +960,43 @@
 
 .tab-panel > .btn { margin-top: 10px; }
 
+/* 教练讲解 */
+.coach-text {
+  display: grid;
+  gap: 10px;
+}
+
+.coach-paragraph {
+  margin: 0;
+  color: var(--text);
+  font-size: 14px;
+  line-height: 1.75;
+}
+
+.coach-point {
+  margin-top: 14px;
+  padding: 10px 12px;
+  border-left: 3px solid var(--coach);
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  background: rgba(143, 179, 204, 0.08);
+}
+
+.coach-point-label {
+  display: block;
+  margin-bottom: 4px;
+  color: var(--coach);
+  font-size: 10px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.coach-point-text {
+  margin: 0;
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
 /* 导入弹层 */
 .sheet {
   width: min(560px, calc(100vw - 32px));

@@ -192,6 +192,21 @@ export const explainRequestSchema = z
   .strict();
 export type ExplainRequest = z.infer<typeof explainRequestSchema>;
 
+export const explainMetaSchema = z
+  .object({
+    moveVerified: z.boolean(),
+    isForced: z.boolean(),
+    playedIsTop: z.boolean(),
+    hasAlternatives: z.boolean(),
+    hasPrev: z.boolean(),
+    playedAnchor: z.string().nullable(),
+    replyAnchor: z.string().nullable(),
+    motifs: z.array(z.string()),
+    knowledgeGames: z.array(z.string()),
+  })
+  .strict();
+export type ExplainMeta = z.infer<typeof explainMetaSchema>;
+
 export const explainDataSchema = z
   .object({
     text: z.string().min(1),
@@ -207,22 +222,19 @@ export const explainDataSchema = z
       })
       .strict()
       .optional(),
-    meta: z
-      .object({
-        moveVerified: z.boolean(),
-        isForced: z.boolean(),
-        playedIsTop: z.boolean(),
-        hasAlternatives: z.boolean(),
-        hasPrev: z.boolean(),
-        playedAnchor: z.string().nullable(),
-        replyAnchor: z.string().nullable(),
-        motifs: z.array(z.string()),
-        knowledgeGames: z.array(z.string()),
-      })
-      .strict(),
+    meta: explainMetaSchema,
   })
   .strict();
 export type ExplainData = z.infer<typeof explainDataSchema>;
+
+export const explainDryRunSchema = z
+  .object({
+    system: z.string().min(1),
+    user: z.string().min(1),
+    meta: explainMetaSchema,
+  })
+  .strict();
+export type ExplainDryRunData = z.infer<typeof explainDryRunSchema>;
 
 export const healthDataSchema = z
   .object({

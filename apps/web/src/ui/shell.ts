@@ -167,6 +167,7 @@ export function createAppShell(root: HTMLElement): void {
   const inspector = createInspector(
     (tab) => store.setTab(tab),
     () => void store.analyzeCurrent(),
+    () => void store.explainCurrent(),
   );
 
   const workspace = el('main', { class: 'workspace' }, [

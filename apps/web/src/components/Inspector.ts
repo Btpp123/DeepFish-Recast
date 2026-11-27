@@ -9,8 +9,12 @@ import {
 import type { CaptureLedger, ScorePair } from '@deepfish/chess-core';
 import type { Score } from '@deepfish/contracts';
 
-import type { AppState, InspectorTab } from '../app/store.js';
-import { analysisForFen, currentMove } from '../app/store.js';
+import type { AppState, ExplainState, InspectorTab } from '../app/store.js';
+import {
+  analysisForFen,
+  currentMove,
+  explainForFen,
+} from '../app/store.js';
 import { button, el } from '../ui/dom.js';
 
 export interface InspectorHandle {
@@ -53,9 +57,44 @@ function scoreDisplay(score: Score | null): string {
   return compactScore(null, score.value);
 }
 
+function cleanParagraph(text: string): string {
+  return text.replace(/\*\*/g, '').replace(/^[-*]\s+/, '').trim();
+}
+
+function explanationBody(explain: ExplainState): HTMLElement[] {
+  const data = explain.data;
+  if (!data) return [];
+
+  const paragraphs = data.text
+    .split(/\n+/)
+    .map(cleanParagraph)
+    .filter(Boolean)
+    .map((text) => el('p', { class: 'coach-paragraph', text }));
+
+  const nodes: HTMLElement[] = [
+    el('div', {
+      class: 'coach-text',
+      attrs: { 'data-testid': 'coach-text' },
+    }, paragraphs),
+  ];
+
+  if (data.point) {
+    nodes.push(el('div', {
+      class: 'coach-point',
+      attrs: { 'data-testid': 'coach-point' },
+    }, [
+      el('span', { class: 'coach-point-label', text: '记住' }),
+      el('p', { class: 'coach-point-text', text: data.point }),
+    ]));
+  }
+
+  return nodes;
+}
+
 export function createInspector(
   onTab: (tab: InspectorTab) => void,
   onAnalyze: () => void,
+  onExplain: () => void,
 ): InspectorHandle {
   const tabButtons: HTMLButtonElement[] = [];
   const panels = new Map<InspectorTab, HTMLElement>();
@@ -294,21 +333,68 @@ export function createInspector(
     return panel;
   }
 
-  function renderCoach(state: AppState): HTMLElement {
+  function renderCoach(state: AppState, fen: string | null): HTMLElement {
     const panel = panels.get('coach');
     if (!panel) return el('div');
 
-    if (!state.game) {
+    if (!state.game || !fen) {
       panel.replaceChildren(note('载入棋谱后可用。'));
-    } else if (!state.health.llmConfigured) {
-      panel.replaceChildren(
-        note('未配置 DeepSeek 密钥。在 .env 中填写 DEEPSEEK_API_KEY 后刷新。'),
-      );
-    } else {
-      panel.replaceChildren(
-        note('阶段 6 接入：这里会用大白话解释对手意图、这一步的好坏和更好的选择。'),
-      );
+      return panel;
     }
+
+    if (state.cursor < 0) {
+      panel.replaceChildren(note('这是开局。先翻到一步棋，再让教练讲。'));
+      return panel;
+    }
+
+    if (!state.health.llmConfigured) {
+      panel.replaceChildren(
+        note('未配置 DeepSeek 密钥。在 .env 中填写 DEEPSEEK_API_KEY 后重启服务。'),
+      );
+      return panel;
+    }
+
+    const explain = explainForFen(state, fen);
+
+    if (explain.status === 'loading') {
+      panel.replaceChildren(el('div', {
+        class: 'analysis-loading',
+        attrs: { 'data-testid': 'coach-loading' },
+      }, [
+        el('span', { class: 'loading-dot', attrs: { 'aria-hidden': 'true' } }),
+        '正在组织语言…',
+      ]));
+      return panel;
+    }
+
+    if (explain.status === 'error') {
+      panel.replaceChildren(
+        el('p', {
+          class: 'form-error',
+          text: explain.error?.message ?? '讲解失败，请重试。',
+          attrs: { 'data-testid': 'coach-error' },
+        }),
+        note(explain.error?.hint ?? '可以重试，或者先翻到别的步。'),
+        button('重试讲解', { variant: 'ghost', onClick: onExplain }),
+      );
+      return panel;
+    }
+
+    if (explain.status === 'success' && explain.data) {
+      panel.replaceChildren(...explanationBody(explain));
+      return panel;
+    }
+
+    const explainButton = button('讲讲这一步', {
+      variant: 'ghost',
+      onClick: onExplain,
+    });
+    explainButton.setAttribute('data-testid', 'coach-explain');
+
+    panel.replaceChildren(
+      note('让教练用大白话讲讲这一步：他想干什么、走了之后怎么样、有没有更好的选择。'),
+      explainButton,
+    );
     return panel;
   }
 
@@ -326,7 +412,7 @@ export function createInspector(
 
       renderOverview(state, fen, ledger);
       renderEngine(state, fen);
-      renderCoach(state);
+      renderCoach(state, fen);
     },
   };
 }
