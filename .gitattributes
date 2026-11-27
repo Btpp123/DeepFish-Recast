@@ -6,3 +6,4 @@
 *.gif binary
 *.exe binary
 *.pgn text eol=lf
+*.bat text eol=crlf
