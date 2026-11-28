@@ -39,6 +39,59 @@ export function createImportSheet(options: ImportSheetOptions): ImportSheet {
   const closeButton = button('关闭', { variant: 'quiet', onClick: () => dialog.close() });
   closeButton.setAttribute('data-testid', 'import-close');
 
+  const fileInput = el('input', {
+    attrs: {
+      type: 'file',
+      accept: '.pgn,.txt,text/plain',
+      'data-testid': 'import-file',
+    },
+  });
+  fileInput.hidden = true;
+
+  async function readFile(file: File): Promise<void> {
+    try {
+      textarea.value = await file.text();
+      setError(null);
+      textarea.focus();
+    } catch {
+      setError('这个文件读不出来，换一个 .pgn 文件试试。');
+    }
+  }
+
+  fileInput.addEventListener('change', () => {
+    const file = fileInput.files?.[0];
+    if (file) void readFile(file);
+    fileInput.value = '';
+  });
+
+  const fileButton = button('选择文件', {
+    variant: 'ghost',
+    onClick: () => fileInput.click(),
+  });
+  fileButton.setAttribute('data-testid', 'import-file-button');
+
+  const dropText = el('p', {
+    class: 'drop-hint',
+    attrs: { 'data-testid': 'import-drop' },
+    text: '也可以把 .pgn 文件拖到这里。',
+  });
+
+  const dropZone = el('div', { class: 'drop-zone' }, [textarea, dropText]);
+
+  dropZone.addEventListener('dragover', (event) => {
+    event.preventDefault();
+    dropZone.classList.add('is-dragging');
+  });
+  dropZone.addEventListener('dragleave', () => {
+    dropZone.classList.remove('is-dragging');
+  });
+  dropZone.addEventListener('drop', (event) => {
+    event.preventDefault();
+    dropZone.classList.remove('is-dragging');
+    const file = event.dataTransfer?.files?.[0];
+    if (file) void readFile(file);
+  });
+
   const samples = el('div', { class: 'sample-row' }, SAMPLES.map((sample) => {
     const sampleButton = button(sample.name, {
       variant: 'ghost',
@@ -64,7 +117,9 @@ export function createImportSheet(options: ImportSheetOptions): ImportSheet {
       closeButton,
     ]),
     el('div', { class: 'sheet-body' }, [
-      textarea,
+      dropZone,
+      fileInput,
+      el('div', { class: 'import-file-row' }, [fileButton]),
       el('div', {}, [
         el('p', { class: 'field-label', text: '或者试试样例' }),
         samples,
@@ -93,6 +148,7 @@ export function createImportSheet(options: ImportSheetOptions): ImportSheet {
     loadButton.disabled = busy;
     loadButton.textContent = busy ? '正在解析…' : '载入棋谱';
     textarea.disabled = busy;
+    fileButton.disabled = busy;
     for (const buttonEl of samples.querySelectorAll('button')) buttonEl.disabled = busy;
   }
 

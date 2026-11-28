@@ -1,7 +1,14 @@
 import { Chess } from 'chess.js';
+import type { Square } from 'chess.js';
 
-import { compactScore, evalLabel, sideOf, terminalScore } from '@deepfish/chess-core';
-import type { AnalyzeResult } from '@deepfish/contracts';
+import {
+  buildPgnWithVariation,
+  compactScore,
+  evalLabel,
+  sideOf,
+  terminalScore,
+} from '@deepfish/chess-core';
+import type { AnalyzeResult, GameDoc } from '@deepfish/contracts';
 
 import { fetchHealth } from '../api/client.js';
 import {
@@ -18,14 +25,19 @@ import type { AppState } from '../app/store.js';
 import { createBoard } from '../components/Board.js';
 import type { BoardArrow } from '../components/Board.js';
 import { createBoardControls } from '../components/BoardControls.js';
+import { createBranchPanel } from '../components/BranchPanel.js';
 import { createCaptureStrip } from '../components/CaptureStrip.js';
 import { createEvalBar } from '../components/EvalBar.js';
 import { createEvalCurve } from '../components/EvalCurve.js';
 import { createInspector } from '../components/Inspector.js';
+import { createMobileTabs } from '../components/MobileTabs.js';
 import { createMoveList } from '../components/MoveList.js';
+import { createSettingsPopover } from '../components/SettingsPopover.js';
 import { createTopBar } from '../components/TopBar.js';
+import { createConfirmDialog } from './confirm-dialog.js';
 import { button, el } from './dom.js';
 import { createImportSheet } from './import-sheet.js';
+import { createPromotionDialog } from './promotion-dialog.js';
 
 function describePosition(fen: string | null): string {
   if (!fen) return '未载入棋谱';
@@ -109,16 +121,140 @@ function isTypingTarget(target: EventTarget | null): boolean {
     && Boolean(target.closest('input, textarea, select, [contenteditable="true"]'));
 }
 
+function downloadText(filename: string, text: string): void {
+  const blob = new Blob([text], { type: 'application/x-chess-pgn;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 0);
+}
+
+function exportName(game: GameDoc): string {
+  const white = (game.headers.White ?? 'white').replace(/[\\/:*?"<>|]/g, '_');
+  const black = (game.headers.Black ?? 'black').replace(/[\\/:*?"<>|]/g, '_');
+  return `${white}-${black}.pgn`;
+}
+
 export function createAppShell(root: HTMLElement): void {
   const store = createStore();
   const importSheet = createImportSheet({
     onSubmit: (text) => store.loadPgn(text, 'paste'),
   });
+  const guard = createConfirmDialog();
+  const promotion = createPromotionDialog();
+  const settings = createSettingsPopover({
+    onChange: (partial) => store.updateSettings(partial),
+  });
 
-  const topbar = createTopBar(importSheet.open);
-  const board = createBoard();
+  let selected: string | null = null;
+  let targets: string[] = [];
+  let animateNext = false;
+
+  function clearSelection(): void {
+    selected = null;
+    targets = [];
+  }
+
+  async function handleSquare(square: string): Promise<void> {
+    const state = store.getState();
+    if (!state.game) return;
+
+    const fen = currentFen(state);
+    if (!fen) return;
+
+    const chess = new Chess(fen);
+    const piece = chess.get(square as Square);
+    const own = piece?.color === chess.turn();
+
+    if (!selected) {
+      if (!own) return;
+      selected = square;
+      targets = chess.moves({ square: square as Square, verbose: true }).map((move) => move.to);
+      render();
+      return;
+    }
+
+    if (targets.includes(square)) {
+      const from = selected;
+      const options = chess.moves({ square: from as Square, verbose: true })
+        .filter((move) => move.to === square);
+      const needsPromotion = options.some((move) => move.promotion);
+      const choice = needsPromotion ? await promotion.ask() : undefined;
+      clearSelection();
+      if (!needsPromotion || choice) {
+        animateNext = true;
+        const played = store.playMove(from, square, choice ?? undefined);
+        // playMove 内部已经触发过一次渲染（带位移动画），这里不能再渲染一遍，
+        // 否则第二次渲染会把动画关掉，棋子直接跳到目标格。
+        if (played) return;
+        animateNext = false;
+      }
+      render();
+      return;
+    }
+
+    if (own) {
+      selected = square;
+      targets = chess.moves({ square: square as Square, verbose: true }).map((move) => move.to);
+    } else {
+      clearSelection();
+    }
+    render();
+  }
+
+  function exportCurrent(): void {
+    const state = store.getState();
+    if (!state.game) return;
+    const branch = state.branch
+      ? { id: 1, atPly: state.branch.atPly, moves: state.branch.moves }
+      : null;
+    downloadText(exportName(state.game), buildPgnWithVariation(state.game, branch));
+    if (state.branch) store.markBranchExported();
+  }
+
+  function requestImport(): void {
+    const state = store.getState();
+    if (state.branch && state.branchesDirty) {
+      guard.open({
+        title: '支线还没有导出',
+        message: '当前这盘棋有未导出的支线。可以先导出，或者仍然载入新棋谱（当前支线会丢失）。',
+        actions: [
+          {
+            label: '去导出',
+            variant: 'primary',
+            onSelect: () => {
+              exportCurrent();
+              importSheet.open();
+            },
+          },
+          { label: '仍然载入', onSelect: () => importSheet.open() },
+          { label: '取消', variant: 'quiet', onSelect: () => {} },
+        ],
+      });
+      return;
+    }
+    importSheet.open();
+  }
+
+  function confirmClear(): void {
+    guard.open({
+      title: '清空支线',
+      message: '清空后这条支线不能恢复，主线棋谱不受影响。',
+      actions: [
+        { label: '清空', variant: 'primary', onSelect: () => store.clearBranch() },
+        { label: '取消', variant: 'quiet', onSelect: () => {} },
+      ],
+    });
+  }
+
+  const topbar = createTopBar(requestImport, exportCurrent, () => settings.open());
+  const board = createBoard({ onSquareClick: (square) => void handleSquare(square) });
   const evalBar = createEvalBar();
-  const emptyOverlay = createEmptyOverlay(importSheet.open);
+  const emptyOverlay = createEmptyOverlay(requestImport);
   const captureStrip = createCaptureStrip();
 
   const boardWrap = el('div', { class: 'board-wrap' }, [
@@ -148,7 +284,7 @@ export function createAppShell(root: HTMLElement): void {
   analyzeButton.setAttribute('data-testid', 'analyze-button');
 
   const curve = createEvalCurve({
-    onSelect: (index) => store.goTo(index - 1),
+    onSelect: (index) => store.goToMain(index - 1),
     onRetry: () => void store.startScan(),
   });
 
@@ -163,30 +299,51 @@ export function createAppShell(root: HTMLElement): void {
     curve.element,
   ]);
 
-  const moveList = createMoveList((index) => store.goTo(index));
+  const moveList = createMoveList((index) => store.goToMain(index));
+  const branchPanel = createBranchPanel({
+    onSelect: (index) => store.selectBranchMove(index),
+    onUndo: () => store.branchUndo(),
+    onClear: confirmClear,
+    onBack: () => store.backToMain(),
+    onExport: exportCurrent,
+  });
   const inspector = createInspector(
     (tab) => store.setTab(tab),
     () => void store.analyzeCurrent(),
     () => void store.explainCurrent(),
+    (depth) => store.updateSettings({ analyzeDepth: depth }),
   );
+
+  const movesZone = el('div', { class: 'zone moves-zone' }, [
+    moveList.element,
+    branchPanel.element,
+  ]);
+  const inspectorZone = el('div', { class: 'zone inspector-zone' }, [inspector.element]);
+  const mobileTabs = createMobileTabs((tab) => store.setMobileTab(tab));
 
   const workspace = el('main', { class: 'workspace' }, [
     boardZone,
-    moveList.element,
-    inspector.element,
+    movesZone,
+    inspectorZone,
   ]);
 
   const app = el('div', { class: 'app-shell' }, [
     topbar.element,
     workspace,
+    mobileTabs.element,
     importSheet.dialog,
+    settings.dialog,
+    guard.dialog,
+    promotion.dialog,
   ]);
 
   root.replaceChildren(app);
 
   let lastGameId = -1;
   let lastCursor = -2;
+  let lastActive = -2;
   let lastFlip = false;
+  let lastView = '';
   let scanScheduledForGame = -1;
 
   function render(): void {
@@ -203,19 +360,41 @@ export function createAppShell(root: HTMLElement): void {
     const fen = currentFen(state);
     const ledger = currentLedger(state);
     const analysis = analysisForFen(state, fen);
+    const activeCursor = state.inBranch ? (state.branch?.cursor ?? -1) : state.cursor;
+    const activeTotal = state.inBranch
+      ? state.branch?.moves.length ?? 0
+      : state.game?.moves.length ?? 0;
+    const viewKey = `${state.gameId}:${state.inBranch}`;
+    const viewChanged = viewKey !== lastView;
+    const cursorChanged = activeCursor !== lastActive;
+    if (viewChanged || cursorChanged || gameChanged) {
+      clearSelection();
+    }
+    if (viewChanged) lastView = viewKey;
+
     const flipChanged = state.flip !== lastFlip;
-    const adjacent = Math.abs(state.cursor - lastCursor) === 1 && !gameChanged;
-    const arrows = analysis.status === 'success'
+    const adjacent = !viewChanged && Math.abs(activeCursor - lastActive) === 1 && !gameChanged;
+    const animate = (adjacent || animateNext) && !flipChanged;
+    const arrows = state.settings.showArrows && analysis.status === 'success'
       ? arrowsFrom(analysis.data)
       : [];
 
     board.show(currentFrame(state), {
       flipped: state.flip,
-      animate: adjacent && !flipChanged,
+      animate,
       from: move?.from,
       to: move?.to,
       arrows,
+      selected,
+      targets,
     });
+    animateNext = false;
+
+    evalBar.element.hidden = !state.settings.showEvalBar;
+    curve.element.hidden = !state.settings.showCurve;
+    app.dataset.mobileTab = state.mobileTab;
+    app.classList.toggle('hide-move-scores', !state.settings.showMoveScores);
+    app.classList.toggle('is-branch', state.inBranch);
 
     const evalScore = currentEval(state);
     const evalCp = evalScore?.type === 'cp' ? evalScore.value : null;
@@ -258,10 +437,11 @@ export function createAppShell(root: HTMLElement): void {
     captureStrip.element.hidden = !state.game;
     captureStrip.render(ledger);
     moveList.render(state.game, state.cursor, state.phase);
+    branchPanel.render(state);
     controls.render({
       hasGame: Boolean(state.game),
-      cursor: state.cursor,
-      total: state.game?.moves.length ?? 0,
+      cursor: activeCursor,
+      total: activeTotal,
       flip: state.flip,
       status: describePosition(fen),
       counter: currentCounter(state),
@@ -270,6 +450,8 @@ export function createAppShell(root: HTMLElement): void {
       evalTitle,
     });
     inspector.render(state, fen, ledger);
+    settings.render(state.settings);
+    mobileTabs.render(state);
     topbar.render(state);
     emptyOverlay.render(state);
 
@@ -279,6 +461,7 @@ export function createAppShell(root: HTMLElement): void {
     if (
       state.game
       && state.health.engineAvailable
+      && (state.settings.showCurve || state.settings.showEvalBar)
       && state.scan.status === 'idle'
       && state.scan.gameId !== state.gameId
       && scanScheduledForGame !== state.gameId
@@ -291,6 +474,7 @@ export function createAppShell(root: HTMLElement): void {
           current.gameId === scheduledGameId
           && current.scan.status === 'idle'
           && current.health.engineAvailable
+          && (current.settings.showCurve || current.settings.showEvalBar)
         ) {
           void store.startScan();
         }
@@ -298,6 +482,7 @@ export function createAppShell(root: HTMLElement): void {
     }
 
     lastCursor = state.cursor;
+    lastActive = activeCursor;
     lastFlip = state.flip;
   }
 

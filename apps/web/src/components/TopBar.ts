@@ -59,7 +59,11 @@ function gameMeta(state: AppState): string {
   return `${white} 对 ${black} · ${resultText(game)} · ${game.moves.length} 步`;
 }
 
-export function createTopBar(onImport: () => void): TopBarHandle {
+export function createTopBar(
+  onImport: () => void,
+  onExport: () => void,
+  onSettings: () => void,
+): TopBarHandle {
   const engineChip = createChip('engine-status', '引擎检测中');
   const coachChip = createChip('coach-status', '教练检测中');
   const gameLabel = el('span', {
@@ -74,15 +78,23 @@ export function createTopBar(onImport: () => void): TopBarHandle {
     el('span', { class: 'badge', text: 'v2' }),
   ]);
 
+  const exportButton = button('导出', {
+    variant: 'ghost',
+    disabled: true,
+    onClick: onExport,
+  });
+  exportButton.setAttribute('data-testid', 'export-pgn');
+  exportButton.title = '载入棋谱后可导出';
+
+  const settingsButton = button('设置', { variant: 'ghost', onClick: onSettings });
+  settingsButton.setAttribute('data-testid', 'open-settings');
+
   const actions = el('div', { class: 'topbar-actions' }, [
     engineChip,
     coachChip,
     button('载入棋谱', { variant: 'primary', onClick: onImport }),
-    button('导出', {
-      variant: 'ghost',
-      disabled: true,
-      title: '阶段 7 接入',
-    }),
+    settingsButton,
+    exportButton,
   ]);
 
   return {
@@ -93,6 +105,9 @@ export function createTopBar(onImport: () => void): TopBarHandle {
 
     render(state) {
       gameLabel.textContent = gameMeta(state);
+      exportButton.disabled = !state.game;
+      if (state.game) exportButton.removeAttribute('title');
+      else exportButton.title = '载入棋谱后可导出';
       const health = state.health;
 
       if (health.status === 'checking') {

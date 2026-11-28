@@ -13,6 +13,18 @@ const GLYPH: Record<string, string> = {
   q: '♛',
   k: '♚',
 };
+const PIECE_NAME: Record<string, string> = {
+  p: '兵',
+  n: '马',
+  b: '象',
+  r: '车',
+  q: '后',
+  k: '王',
+};
+
+export interface BoardOptions {
+  onSquareClick?: (square: string) => void;
+}
 
 export interface BoardArrow {
   from: string;
@@ -26,6 +38,8 @@ export interface BoardShowOptions {
   from?: string | null;
   to?: string | null;
   arrows?: BoardArrow[];
+  selected?: string | null;
+  targets?: string[];
 }
 
 export interface BoardHandle {
@@ -40,12 +54,12 @@ function squareAt(row: number, col: number, flipped: boolean): string {
   return `${FILES.charAt(realCol)}${8 - realRow}`;
 }
 
-export function createBoard(): BoardHandle {
+export function createBoard(options: BoardOptions = {}): BoardHandle {
   const element = el('div', {
     class: 'board',
-    attrs: { role: 'img', 'aria-label': '棋盘' },
+    attrs: { role: 'grid', 'aria-label': '棋盘' },
   });
-  const squaresLayer = el('div', { class: 'board-squares', attrs: { 'aria-hidden': 'true' } });
+  const squaresLayer = el('div', { class: 'board-squares' });
   const piecesLayer = el('div', { class: 'board-pieces', attrs: { 'aria-hidden': 'true' } });
   const arrowsLayer = document.createElementNS(SVG_NS, 'svg');
   arrowsLayer.setAttribute('class', 'board-arrows');
@@ -58,17 +72,41 @@ export function createBoard(): BoardHandle {
   const squareEls = new Map<string, HTMLElement>();
   const pieceEls = new Map<number, HTMLElement>();
   let flipped = false;
+  let focusedSquare = 'a8';
+
+  function setRoving(square: string): void {
+    for (const [name, squareEl] of squareEls) {
+      squareEl.tabIndex = name === square ? 0 : -1;
+    }
+  }
+
+  function focusSquare(square: string): void {
+    const squareEl = squareEls.get(square);
+    if (!squareEl) return;
+    focusedSquare = square;
+    setRoving(square);
+    squareEl.focus();
+  }
 
   function buildSquares(): void {
     squaresLayer.replaceChildren();
     squareEls.clear();
 
     for (let row = 0; row < 8; row++) {
+      const rowEl = el('div', {
+        class: 'board-square-row',
+        attrs: { role: 'row' },
+      });
       for (let col = 0; col < 8; col++) {
         const square = squareAt(row, col, flipped);
         const squareEl = el('div', {
           class: `sq ${(row + col) % 2 === 0 ? 'light' : 'dark'}`,
-          attrs: { 'data-square': square },
+          attrs: {
+            'data-square': square,
+            role: 'gridcell',
+            tabindex: '-1',
+            'aria-label': `${square}，空格`,
+          },
         });
 
         if (col === 0) {
@@ -78,10 +116,15 @@ export function createBoard(): BoardHandle {
           squareEl.append(el('span', { class: 'coord coord-file', text: square.charAt(0) }));
         }
 
-        squaresLayer.append(squareEl);
+        rowEl.append(squareEl);
         squareEls.set(square, squareEl);
       }
+      squaresLayer.append(rowEl);
     }
+
+    const focusable = squareEls.has(focusedSquare) ? focusedSquare : 'a8';
+    focusedSquare = focusable;
+    setRoving(focusable);
   }
 
   function setAnimation(enabled: boolean): void {
@@ -170,6 +213,55 @@ export function createBoard(): BoardHandle {
 
   buildSquares();
 
+  element.addEventListener('click', (event) => {
+    const target = event.target as HTMLElement;
+    const square = target.closest<HTMLElement>('[data-square]')?.dataset.square;
+    if (square) options.onSquareClick?.(square);
+  });
+
+  element.addEventListener('focusin', (event) => {
+    const square = (event.target as HTMLElement)
+      .closest<HTMLElement>('[data-square]')?.dataset.square;
+    if (!square) return;
+    focusedSquare = square;
+    setRoving(square);
+  });
+
+  element.addEventListener('keydown', (event) => {
+    const current = focusedSquare;
+    if (!current) return;
+    const { row, col } = squareToRowCol(current, flipped);
+    let nextRow = row;
+    let nextCol = col;
+
+    switch (event.key) {
+      case 'ArrowUp':
+        nextRow = Math.max(0, row - 1);
+        break;
+      case 'ArrowDown':
+        nextRow = Math.min(7, row + 1);
+        break;
+      case 'ArrowLeft':
+        nextCol = Math.max(0, col - 1);
+        break;
+      case 'ArrowRight':
+        nextCol = Math.min(7, col + 1);
+        break;
+      case 'Enter':
+      case ' ':
+        event.preventDefault();
+        event.stopPropagation();
+        options.onSquareClick?.(current);
+        return;
+      default:
+        return;
+    }
+
+    event.preventDefault();
+    event.stopPropagation();
+    focusSquare(squareAt(nextRow, nextCol, flipped));
+  });
+
   return {
     element,
 
@@ -222,6 +314,30 @@ export function createBoard(): BoardHandle {
       }
 
       drawArrows(options.arrows ?? []);
+
+      const occupancy = new Map(frame.map((piece) => [piece.square, piece]));
+      const targets = new Set(options.targets ?? []);
+
+      for (const [square, squareEl] of squareEls) {
+        const piece = occupancy.get(square);
+        const name = piece
+          ? `${piece.color === 'w' ? '白' : '黑'}${PIECE_NAME[piece.type] ?? '子'}`
+          : '空格';
+        let label = `${square}，${name}`;
+
+        squareEl.classList.remove('selected', 'target', 'target-capture');
+        if (options.selected === square) {
+          squareEl.classList.add('selected');
+          label += '，已选中';
+        }
+        if (targets.has(square)) {
+          squareEl.classList.add(piece ? 'target-capture' : 'target');
+          label += piece ? '，可吃子' : '，可走';
+        }
+        squareEl.setAttribute('aria-label', label);
+      }
+
+      setRoving(focusedSquare);
 
       element.setAttribute(
         'aria-label',

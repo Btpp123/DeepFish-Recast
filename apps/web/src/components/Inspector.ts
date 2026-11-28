@@ -3,13 +3,14 @@ import { Chess } from 'chess.js';
 import {
   compactScore,
   evalLabel,
+  formatPvLine,
   gapVsBest,
   terminalScore,
 } from '@deepfish/chess-core';
 import type { CaptureLedger, ScorePair } from '@deepfish/chess-core';
 import type { Score } from '@deepfish/contracts';
 
-import type { AppState, ExplainState, InspectorTab } from '../app/store.js';
+import type { AnalyzeDepth, AppState, ExplainState, InspectorTab } from '../app/store.js';
 import {
   analysisForFen,
   currentMove,
@@ -26,6 +27,13 @@ const TABS: Array<{ id: InspectorTab; label: string }> = [
   { id: 'overview', label: '概览' },
   { id: 'engine', label: '引擎' },
   { id: 'coach', label: '教练' },
+];
+
+const DEPTH_OPTIONS: Array<{ value: AnalyzeDepth; label: string }> = [
+  { value: 12, label: '12 · 快速' },
+  { value: 16, label: '16 · 推荐' },
+  { value: 18, label: '18 · 深入' },
+  { value: 20, label: '20 · 最强' },
 ];
 
 function keyValue(label: string, value: string): HTMLElement {
@@ -83,7 +91,7 @@ function explanationBody(explain: ExplainState): HTMLElement[] {
       class: 'coach-point',
       attrs: { 'data-testid': 'coach-point' },
     }, [
-      el('span', { class: 'coach-point-label', text: '记住' }),
+      el('span', { class: 'coach-point-label', text: '要点' }),
       el('p', { class: 'coach-point-text', text: data.point }),
     ]));
   }
@@ -95,9 +103,33 @@ export function createInspector(
   onTab: (tab: InspectorTab) => void,
   onAnalyze: () => void,
   onExplain: () => void,
+  onAnalyzeDepth: (depth: AnalyzeDepth) => void,
 ): InspectorHandle {
   const tabButtons: HTMLButtonElement[] = [];
   const panels = new Map<InspectorTab, HTMLElement>();
+
+  const depthSelect = el('select', {
+    class: 'settings-select',
+    attrs: { id: 'analysis-strength', 'data-testid': 'analysis-strength' },
+  }, DEPTH_OPTIONS.map((option) => el('option', {
+    text: option.label,
+    attrs: { value: String(option.value) },
+  })));
+  depthSelect.addEventListener('change', () => {
+    onAnalyzeDepth(Number(depthSelect.value) as AnalyzeDepth);
+  });
+
+  function analysisActions(label: string): HTMLElement {
+    const run = button(label, { variant: 'ghost', onClick: onAnalyze });
+    run.setAttribute('data-testid', 'analysis-run');
+    return el('div', { class: 'analysis-actions' }, [
+      run,
+      el('label', { class: 'analysis-strength' }, [
+        el('span', { text: '思考强度' }),
+        depthSelect,
+      ]),
+    ]);
+  }
 
   const tablist = el('div', {
     class: 'tabs',
@@ -246,6 +278,7 @@ export function createInspector(
     }
 
     if (analysis.status === 'error') {
+      depthSelect.value = String(state.settings.analyzeDepth);
       panel.replaceChildren(
         el('p', {
           class: 'form-error',
@@ -253,15 +286,16 @@ export function createInspector(
           attrs: { 'data-testid': 'analysis-error' },
         }),
         note(analysis.error?.hint ?? '可以重试，或者先翻到别的步。'),
-        button('重试分析', { variant: 'ghost', onClick: onAnalyze }),
+        analysisActions('重试分析'),
       );
       return panel;
     }
 
     if (analysis.status === 'idle' || !analysis.data) {
+      depthSelect.value = String(state.settings.analyzeDepth);
       panel.replaceChildren(
         note('还没有分析这一步。'),
-        button('分析这一步', { variant: 'ghost', onClick: onAnalyze }),
+        analysisActions('分析这一步'),
       );
       return panel;
     }
@@ -275,17 +309,35 @@ export function createInspector(
       )
       : '暂无评分';
 
+    const requestedDepth = analysis.requestedDepth;
+    const staleDepth = requestedDepth !== null && requestedDepth !== state.settings.analyzeDepth
+      ? requestedDepth
+      : null;
+    depthSelect.value = String(state.settings.analyzeDepth);
+
     const candidates = data.alternatives.length > 0
       ? el('div', {
         class: 'candidate-list',
         attrs: { 'data-testid': 'analysis-candidates' },
       }, data.alternatives.map((line) => {
         const gap = gapVsBest(scorePair(score), scorePair(line.score));
-        return el('div', { class: 'candidate-row' }, [
-          el('span', { class: 'candidate-rank', text: `#${line.rank}` }),
-          el('span', { class: 'candidate-move', text: line.move.san }),
-          el('span', { class: 'candidate-score', text: scoreDisplay(line.score) }),
-          el('span', { class: 'candidate-gap', text: gap }),
+        return el('div', { class: 'candidate-item' }, [
+          el('div', { class: 'candidate-row' }, [
+            el('span', { class: 'candidate-rank', text: `#${line.rank}` }),
+            el('span', { class: 'candidate-move', text: line.move.san }),
+            el('span', {
+              class: 'candidate-anchor',
+              text: `${line.move.from}→${line.move.to}`,
+            }),
+            el('span', { class: 'candidate-score', text: scoreDisplay(line.score) }),
+            el('span', { class: 'candidate-gap', text: gap }),
+          ]),
+          line.pvSan.length > 0
+            ? el('div', { class: 'candidate-pv' }, [
+              el('span', { class: 'pv-label', text: '后续' }),
+              el('code', { text: formatPvLine(line.pvSan, fen, 8) }),
+            ])
+            : null,
         ]);
       }))
       : null;
@@ -307,23 +359,36 @@ export function createInspector(
           class: 'analysis-best-move',
           text: data.best?.san ?? '没有可用着法',
         }),
+        data.best
+          ? el('span', {
+            class: 'analysis-best-anchor',
+            text: `${data.best.from}→${data.best.to}`,
+          })
+          : null,
         el('span', { class: 'analysis-depth', text: `深度 ${data.stats.depth}` }),
       ]),
       candidates,
       data.pvSan.length > 0
         ? el('div', { class: 'analysis-pv' }, [
-          el('span', { class: 'analysis-kicker', text: '假想线' }),
-          el('span', { class: 'pv-moves', text: data.pvSan.slice(0, 8).join(' ') }),
+          el('span', { class: 'analysis-kicker', text: '首选后续' }),
+          el('span', { class: 'pv-moves', text: formatPvLine(data.pvSan, fen, 8) }),
         ])
+        : null,
+      staleDepth !== null
+        ? el('p', {
+          class: 'analysis-stale',
+          attrs: { 'data-testid': 'analysis-stale' },
+          text: `当前显示的是深度 ${staleDepth} 的结果，已选 ${state.settings.analyzeDepth}。点“按新强度重算”更新。`,
+        })
         : null,
       el('details', { class: 'analysis-details' }, [
         el('summary', { text: '技术细节' }),
         el('div', {
           class: 'analysis-stats',
-          text: `深度 ${data.stats.depth} · 节点 ${data.stats.nodes ?? '—'} · 用时 ${data.stats.wallMs} ms`,
+          text: `${requestedDepth !== null ? `请求 ${requestedDepth} 层 · ` : ''}实际 ${data.stats.depth} 层 · 节点 ${data.stats.nodes ?? '—'} · 用时 ${data.stats.wallMs} ms`,
         }),
       ]),
-      button('重新分析', { variant: 'quiet', onClick: onAnalyze }),
+      analysisActions(staleDepth !== null ? '按新强度重算' : '重新分析'),
     ];
 
     panel.replaceChildren(
