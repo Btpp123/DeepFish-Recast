@@ -13,23 +13,23 @@
 
 ## 当前状态
 
-**阶段 6 已完成：DeepSeek 讲棋链路。**
+**阶段 0–8 已完成。**
 
 已落地：
 
 - npm workspaces：`apps/server`、`apps/web`、`packages/contracts`、`packages/chess-core`。
-- `packages/chess-core`：PGN 解析（lichess 双评注、变着、FEN 头、升变）、棋子时间线、吃子账、评分归一化、回合分组。
+- `packages/chess-core`：PGN 解析（lichess 双评注、单层变着、FEN 头、升变）、棋子时间线、吃子账、评分归一化、回合分组、PGN 变着导出。
 - 后端拆分：`routes/health|analyze|evaluate|explain`、`engine/stockfish` 串行队列、终局本地判定、`llm` 客户端、日志白名单。
 - 前端主工作台：真实棋盘与棋子动画、翻页、键盘、翻转、吃子栏、着法列表、检查器、导入弹层。
 - 整局评估：自动分批扫描、评估曲线、局势条、进度、点击跳转、扫描中断重试。
 - 单步分析：评分、最佳着法、3 条候选、假想线、深度/节点/耗时、棋盘箭头。
-- 讲棋：按规则复算事实、四段式提示词、通用知识、DeepSeek 调用、错误分类与重试、前端缓存、最近 5 条要点记忆。
-- 五种基础状态：空态、解析中、解析失败、就绪、终局；健康状态接入顶栏。
-- 测试：`npm test` 55 项通过；Playwright 27 项通过（桌面 / 平板 / 窄屏）；`npm run test:prompt` 6 项通过。
-- `npm run typecheck`、`npm run build`、`npm run check:secrets` 均通过。
-- 已用真实 Stockfish 验证整局扫描与单步分析；讲棋链路用本地 OpenAI 兼容端点验证了完整 HTTP 路径。
-
-仍在后续阶段：支线与导出、设置与可访问性收口、最终验收与加固。
+- 讲棋：按规则复算事实、两到三段提示词、通用知识、DeepSeek 调用、错误分类与重试、前端缓存、最近 5 条要点记忆。
+- 支线：棋盘走棋、悔棋、清空、回主线、导出标准 PGN 变着、重新导入、未导出载入拦截。
+- 显示设置：曲线 / 局势条 / 着法评分 / 箭头 / 整局扫描深度，会话间保持；单局面分析可选 12/16/18/20 思考强度。
+- 响应式：桌面三区、平板两区、窄屏单列 + 底部“此刻 / 着法 / 曲线”页签；无横向滚动。
+- 可访问性：棋盘 `role="grid"`、格级 `aria-label`、方向键移动焦点、Enter/Space 选中、axe critical 0。
+- 测试：`npm test` 76 项通过；Playwright 66 项通过（桌面 / 平板 / 窄屏）；`npm run test:prompt` 通过。
+- `npm run typecheck`、`npm run build`、`npm run check:secrets`、`npm run check:copy`、`npm run check:docs` 均通过。
 
 > 讲棋需要 `.env` 中的 `DEEPSEEK_API_KEY`。没配置时界面会明确提示，其余功能照常。
 
@@ -37,6 +37,7 @@
 
 - [需求分析与重构方案](docs/需求分析与重构方案.md)
 - [验收清单](docs/验收清单.md)
+- [讲棋质量交接](docs/讲棋质量交接.md)
 
 ## 产品边界
 
@@ -62,7 +63,7 @@ DeepFish 只做一件事：把一盘 PGN 变成业余棋手看得懂的复盘。
 | 棋规 | `chess.js`（npm 依赖，Vite 打包） | 不再维护浏览器端副本 |
 | 引擎 | Stockfish UCI 子进程 | 复用串行队列、MultiPV、软超时 |
 | 契约 | 共享 `packages/contracts` + 运行时校验 | 前后端同一份类型与校验 |
-| 测试 | Node 原生测试 + Playwright | 不依赖 CDN、不依赖外网 |
+| 测试 | Node 原生测试 + Playwright + axe | 不依赖 CDN、不依赖外网 |
 
 ## 安全基线
 
@@ -92,9 +93,11 @@ deepfish-v2/
     web/             Vite + 原生 TS 组件、设计系统、状态管理
   packages/
     contracts/       前后端共享的请求/响应类型与运行时校验
-    chess-core/      PGN 解析、时间线、评分归一化等纯逻辑
+    chess-core/      PGN 解析、时间线、评分归一化、PGN 导出等纯逻辑
   stockfish/         引擎二进制（gitignore）
   docs/              需求、方案、验收清单
+  e2e/               Playwright 桌面 / 平板 / 窄屏
+  scripts/           密钥、文案、文档检查
   .env.example       配置模板（不含真实密钥）
 ```
 
@@ -117,14 +120,14 @@ deepfish-v2/
 | `npm run build` | 构建前端静态产物 | 可用 |
 | `npm run typecheck` | 三个 workspace 的 TypeScript 检查 | 可用 |
 | `npm run test` | 契约、领域与 API 测试 | 可用 |
-| `npm run test:core` | 仅 PGN / 时间线 / 评分测试 | 可用 |
+| `npm run test:core` | 仅 PGN / 时间线 / 评分 / 导出测试 | 可用 |
 | `npm run test:api` | 仅 API 契约测试（含引擎形状与讲棋） | 可用 |
 | `npm run test:prompt` | 讲棋提示词黄金快照与错误分支 | 可用 |
 | `npm run test:e2e` | 浏览器端到端（桌面 + 平板 + 窄屏） | 可用 |
 | `npm run test:e2e:desktop` | 仅桌面端到端 | 可用 |
 | `npm run check:secrets` | 扫描构建产物与日志中是否出现密钥 | 可用 |
-| `npm run check:copy` | 检查界面是否出现未解释的引擎术语 | 规划中 |
-| `npm run check:docs` | 检查 README 声明、文档链接与命令表 | 规划中 |
+| `npm run check:copy` | 检查界面是否出现未解释的引擎术语 | 可用 |
+| `npm run check:docs` | 检查 README 声明、文档链接与命令表 | 可用 |
 
 ## 与 v1 的关系
 
