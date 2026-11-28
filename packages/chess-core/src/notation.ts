@@ -12,6 +12,34 @@ export interface MoveRow {
  * 尊重 startFen 的第 2 个字段（轮到谁）和第 6 个字段（第几回合），
  * 所以从黑方或中局开始的棋谱也能得到正确的回合号。
  */
+/**
+ * 把引擎给出的 PV（纯 SAN 列表）排成带回合号的一行。
+ * 回合号和走棋方都从当前局面 FEN 推出来：
+ * 黑方先走时首手写 `11... bxc6`，中局 FEN 也不会从 1 开始数。
+ */
+export function formatPvLine(
+  sans: ReadonlyArray<string>,
+  fen: string,
+  limit = 8,
+): string {
+  const fields = fen.trim().split(/\s+/);
+  let turn: 'w' | 'b' = fields[1] === 'b' ? 'b' : 'w';
+  let number = Number(fields[5]) || 1;
+  const parts: string[] = [];
+
+  for (const san of sans.slice(0, limit)) {
+    parts.push(`${number}${turn === 'w' ? '.' : '...'} ${san}`);
+    if (turn === 'w') {
+      turn = 'b';
+    } else {
+      turn = 'w';
+      number += 1;
+    }
+  }
+
+  return parts.join(' ');
+}
+
 export function groupMoves(
   startFen: string,
   moves: ReadonlyArray<MoveNode>,

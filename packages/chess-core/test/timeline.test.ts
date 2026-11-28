@@ -7,6 +7,7 @@ import { DEFAULT_POSITION } from 'chess.js';
 import {
   buildTimeline,
   captureLedger,
+  mergeCaptureLedgers,
   parsePgn,
   PIECE_VALUE,
   squareToRowCol,
@@ -93,6 +94,26 @@ test('capture ledger tracks both sides and material difference', () => {
   assert.deepEqual(afterBlackRecapture.byWhite, ['p']);
   assert.deepEqual(afterBlackRecapture.byBlack, ['p']);
   assert.equal(afterBlackRecapture.diff, 0);
+});
+
+test('a branch ledger inherits the mainline captures before the branch point', () => {
+  const game = parseOk('1. e4 d5 2. exd5 Qxd5');
+  const frames = buildTimeline(game.startFen, game.moves);
+  assert.ok(game.moves[2]?.afterFen);
+
+  // 从白方 exd5 之后接出支线，支线里黑方 Qxd5 吃回。
+  const branch = buildTimeline(game.moves[2].afterFen, [game.moves[3]!], 1000);
+  const branchOnly = captureLedger(branch, 1);
+  assert.deepEqual(branchOnly.byWhite, []);
+  assert.deepEqual(branchOnly.byBlack, ['p']);
+
+  const combined = mergeCaptureLedgers(
+    captureLedger(frames, 3),
+    branchOnly,
+  );
+  assert.deepEqual(combined.byWhite, ['p']);
+  assert.deepEqual(combined.byBlack, ['p']);
+  assert.equal(combined.diff, 0);
 });
 
 test('squareToRowCol mirrors with the board', () => {

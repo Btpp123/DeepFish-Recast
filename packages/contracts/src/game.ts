@@ -61,11 +61,19 @@ export interface PgnStats {
   usedRawFallback: boolean;
 }
 
+export interface ParsedVariation {
+  /** 从主线第 atPly 步之后接出；-1 = 开局。 */
+  atPly: number;
+  moves: MoveNode[];
+}
+
 export interface ParsedGame {
   headers: Record<string, string>;
   startFen: string;
   result: GameResult;
   moves: MoveNode[];
+  /** 单层支线；更深层的变着仍会被丢弃。 */
+  variations?: ParsedVariation[];
   warnings: string[];
   stats: PgnStats;
 }

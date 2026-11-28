@@ -225,6 +225,27 @@ const CAPTURE_ORDER: Record<PieceSymbol, number> = {
  * 走身份那条线（时间线里的 id）：一个 id 从某一帧开始不见了 = 它被吃了，
  * 被吃时是什么子以**上一帧**为准。这样升变过的兵后来被吃，也能记成一个后。
  */
+function finalizeLedger(byWhite: PieceSymbol[], byBlack: PieceSymbol[]): CaptureLedger {
+  const sortFn = (a: PieceSymbol, b: PieceSymbol): number =>
+    (CAPTURE_ORDER[a] ?? 9) - (CAPTURE_ORDER[b] ?? 9);
+  byWhite.sort(sortFn);
+  byBlack.sort(sortFn);
+
+  const sum = (list: PieceSymbol[]): number =>
+    list.reduce((total, type) => total + (PIECE_VALUE[type] ?? 0), 0);
+
+  const whiteValue = sum(byWhite);
+  const blackValue = sum(byBlack);
+
+  return {
+    byWhite,
+    byBlack,
+    whiteValue,
+    blackValue,
+    diff: whiteValue - blackValue,
+  };
+}
+
 export function captureLedger(
   frames: ReadonlyArray<TimelineFrame>,
   index: number,
@@ -250,22 +271,22 @@ export function captureLedger(
     }
   }
 
-  const sortFn = (a: PieceSymbol, b: PieceSymbol): number =>
-    (CAPTURE_ORDER[a] ?? 9) - (CAPTURE_ORDER[b] ?? 9);
-  byWhite.sort(sortFn);
-  byBlack.sort(sortFn);
+  return finalizeLedger(byWhite, byBlack);
+}
 
-  const sum = (list: PieceSymbol[]): number =>
-    list.reduce((total, type) => total + (PIECE_VALUE[type] ?? 0), 0);
-
-  const whiteValue = sum(byWhite);
-  const blackValue = sum(byBlack);
-
-  return {
-    byWhite,
-    byBlack,
-    whiteValue,
-    blackValue,
-    diff: whiteValue - blackValue,
-  };
+/**
+ * 支线的吃子账要接在主线后面，而不是从支线起点重新算。
+ * 把主线到支线分叉点为止的账，和支线内部吃掉的子合在一起。
+ */
+export function mergeCaptureLedgers(
+  ...ledgers: ReadonlyArray<CaptureLedger | null | undefined>
+): CaptureLedger {
+  const byWhite: PieceSymbol[] = [];
+  const byBlack: PieceSymbol[] = [];
+  for (const ledger of ledgers) {
+    if (!ledger) continue;
+    byWhite.push(...ledger.byWhite);
+    byBlack.push(...ledger.byBlack);
+  }
+  return finalizeLedger(byWhite, byBlack);
 }

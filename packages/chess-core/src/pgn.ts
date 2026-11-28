@@ -5,6 +5,7 @@ import type {
   AnnotationQuality,
   GameResult,
   MoveNode,
+  ParsedVariation,
   PgnParseResult,
   PgnStats,
 } from '@deepfish/contracts';
@@ -28,11 +29,17 @@ interface ScanStats {
   moveTokens: number;
 }
 
+export interface RawVariation {
+  atPly: number;
+  text: string;
+}
+
 export interface ScanResult {
   movetext: string;
   annotations: RawAnnotation[];
   result: GameResult | null;
   stats: ScanStats;
+  variations: RawVariation[];
 }
 
 export function splitPgn(text: string): { headerBlock: string; movetext: string } {
@@ -112,6 +119,8 @@ export function scanMovetext(movetext: string): ScanResult {
   let droppedVariations = 0;
   let nags = 0;
   let result: GameResult | null = null;
+  const variations: RawVariation[] = [];
+  let openVariation: { atPly: number; start: number } | null = null;
   const length = movetext.length;
 
   function slot(): RawAnnotation {
@@ -154,12 +163,23 @@ export function scanMovetext(movetext: string): ScanResult {
     }
 
     if (char === '(') {
+      if (variationDepth === 0) {
+        // 主线已经走过 moveCount 步，支线接在最后一步之后（0-based）。
+        openVariation = { atPly: moveCount - 1, start: index + 1 };
+      }
       variationDepth++;
       index++;
       continue;
     }
 
     if (char === ')') {
+      if (variationDepth === 1 && openVariation) {
+        variations.push({
+          atPly: openVariation.atPly,
+          text: movetext.slice(openVariation.start, index),
+        });
+        openVariation = null;
+      }
       if (variationDepth > 0) variationDepth--;
       index++;
       continue;
@@ -247,6 +267,7 @@ export function scanMovetext(movetext: string): ScanResult {
     annotations,
     result,
     stats: { strippedComments, droppedVariations, nags, moveTokens: moveCount },
+    variations,
   };
 }
 
@@ -357,6 +378,63 @@ function normalizeResult(value: string | undefined): GameResult {
   return value === '1-0' || value === '0-1' || value === '1/2-1/2' ? value : '*';
 }
 
+/**
+ * 把一条单层变着的正文解析成 MoveNode 序列。
+ * 读不懂就停在那里 —— 半条真的支线，好过一条编的支线。
+ */
+function parseVariation(text: string, baseFen: string, atPly: number): MoveNode[] {
+  const cleaned = text
+    .replace(/\{[^}]*\}/g, ' ')
+    .replace(/;[^\n]*/g, ' ')
+    .replace(/\([^()]*\)/g, ' ')
+    .replace(/\$\d+/g, ' ')
+    .replace(/(1-0|0-1|1\/2-1\/2|\*)/g, ' ')
+    .replace(/\d+\.+/g, ' ');
+
+  const tokens = cleaned.split(/\s+/).map((token) => token.trim()).filter(Boolean);
+  if (tokens.length === 0) return [];
+
+  let game: Chess;
+  try {
+    game = new Chess(baseFen);
+  } catch {
+    return [];
+  }
+
+  const moves: MoveNode[] = [];
+  for (const token of tokens) {
+    const san = token.replace(/[!?]+$/, '');
+    if (!san || /^(1-0|0-1|1\/2-1\/2|\*)$/.test(san)) continue;
+
+    let move;
+    try {
+      move = game.move(san);
+    } catch {
+      break;
+    }
+    if (!move) break;
+
+    moves.push({
+      ply: atPly + moves.length + 2,
+      san: move.san,
+      uci: `${move.from}${move.to}${move.promotion ?? ''}`,
+      from: move.from,
+      to: move.to,
+      flags: move.flags,
+      promotion:
+        move.promotion === 'q' || move.promotion === 'r'
+        || move.promotion === 'b' || move.promotion === 'n'
+          ? move.promotion
+          : null,
+      beforeFen: move.before,
+      afterFen: move.after,
+      annotation: toAnnotation(makeAnnotation()),
+    });
+  }
+
+  return moves;
+}
+
 export function parsePgn(text: string): PgnParseResult {
   const raw = String(text || '').trim();
   if (!raw) return { ok: false, error: '棋谱是空的' };
@@ -440,6 +518,44 @@ export function parsePgn(text: string): PgnParseResult {
     };
   });
 
+  const variations: ParsedVariation[] = [];
+  const startParts = startFen.split(/\s+/);
+  const startFull = Number(startParts[5] ?? '1') || 1;
+  const startTurn: 'w' | 'b' = startParts[1] === 'b' ? 'b' : 'w';
+
+  function mainIdentity(index: number): { number: number; side: 'w' | 'b' } {
+    if (startTurn === 'w') {
+      return index % 2 === 0
+        ? { number: startFull + index / 2, side: 'w' }
+        : { number: startFull + (index - 1) / 2, side: 'b' };
+    }
+    return index % 2 === 0
+      ? { number: startFull + index / 2, side: 'b' }
+      : { number: startFull + (index + 1) / 2, side: 'w' };
+  }
+
+  for (const rawVariation of scan.variations) {
+    // 变着开头是 `N.`（白方）还是 `N...`（黑方）：用它去主线里找被替代的那一步。
+    const head = /^\s*(\d+)\s*(\.\.\.|\.)/.exec(rawVariation.text);
+    let baseIndex = rawVariation.atPly;
+    if (head?.[1] && head[2]) {
+      const number = Number(head[1]);
+      const side: 'w' | 'b' = head[2] === '...' ? 'b' : 'w';
+      const mainIndex = moves.findIndex((_move, index) => {
+        const identity = mainIdentity(index);
+        return identity.number === number && identity.side === side;
+      });
+      if (mainIndex >= 0) baseIndex = mainIndex - 1;
+    }
+
+    const baseFen = baseIndex < 0 ? startFen : moves[baseIndex]?.afterFen;
+    if (!baseFen) continue;
+    const variationMoves = parseVariation(rawVariation.text, baseFen, baseIndex);
+    if (variationMoves.length > 0) {
+      variations.push({ atPly: baseIndex, moves: variationMoves });
+    }
+  }
+
   const annotated = rawAnnotations.filter(
     (annotation) =>
       annotation.evalCp !== null ||
@@ -466,7 +582,7 @@ export function parsePgn(text: string): PgnParseResult {
         ? headerResult
         : '*';
 
-  return { ok: true, headers, startFen, result, moves, warnings, stats };
+  return { ok: true, headers, startFen, result, moves, variations, warnings, stats };
 }
 
 /** 把评注里的评分说成人话（白方视角，单位是兵） */

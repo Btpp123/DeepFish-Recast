@@ -88,12 +88,15 @@ test('parses a FEN header and starts from that position', () => {
   assert.equal(result.moves[0]?.san, 'a4');
 });
 
-test('drops variations but keeps the main line intact', () => {
+test('keeps the main line and exposes a single-level variation', () => {
   const result = parsePgn('1. e4 (1. d4 d5) e5 2. Nf3');
   assert.ok(result.ok, result.ok ? '' : result.error);
   assert.equal(result.moves.length, 3);
   assert.deepEqual(result.moves.map((move) => move.san), ['e4', 'e5', 'Nf3']);
   assert.ok(result.stats.droppedVariations > 0);
+  assert.equal(result.variations?.length, 1);
+  assert.equal(result.variations?.[0]?.atPly, -1);
+  assert.deepEqual(result.variations?.[0]?.moves.map((move) => move.san), ['d4', 'd5']);
 });
 
 test('reads result from movetext before the header default', () => {
