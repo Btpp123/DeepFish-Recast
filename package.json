@@ -14,15 +14,18 @@
     "build": "npm run build -w @deepfish/web",
     "start": "npm run start -w @deepfish/server",
     "typecheck": "npm run typecheck -w @deepfish/contracts && npm run typecheck -w @deepfish/chess-core && npm run typecheck -w @deepfish/server && npm run typecheck -w @deepfish/web",
-    "test": "node --import tsx --test packages/contracts/test/contracts.test.ts packages/chess-core/test/pgn.test.ts packages/chess-core/test/timeline.test.ts packages/chess-core/test/eval.test.ts packages/chess-core/test/notation.test.ts apps/server/test/health.test.ts apps/server/test/analyze.test.ts apps/server/test/evaluate.test.ts apps/server/test/engine-shape.test.ts apps/server/test/explain.test.ts apps/server/test/deepseek.test.ts",
-    "test:core": "node --import tsx --test packages/chess-core/test/pgn.test.ts packages/chess-core/test/timeline.test.ts packages/chess-core/test/eval.test.ts packages/chess-core/test/notation.test.ts",
-    "test:api": "node --import tsx --test apps/server/test/health.test.ts apps/server/test/analyze.test.ts apps/server/test/evaluate.test.ts apps/server/test/engine-shape.test.ts apps/server/test/explain.test.ts apps/server/test/deepseek.test.ts",
+    "test": "node --import tsx --test packages/contracts/test/contracts.test.ts packages/chess-core/test/pgn.test.ts packages/chess-core/test/timeline.test.ts packages/chess-core/test/eval.test.ts packages/chess-core/test/notation.test.ts packages/chess-core/test/export.test.ts apps/server/test/health.test.ts apps/server/test/analyze.test.ts apps/server/test/evaluate.test.ts apps/server/test/engine-shape.test.ts apps/server/test/facts.test.ts apps/server/test/explain.test.ts apps/server/test/deepseek.test.ts",
+    "test:core": "node --import tsx --test packages/chess-core/test/pgn.test.ts packages/chess-core/test/timeline.test.ts packages/chess-core/test/eval.test.ts packages/chess-core/test/notation.test.ts packages/chess-core/test/export.test.ts",
+    "test:api": "node --import tsx --test apps/server/test/health.test.ts apps/server/test/analyze.test.ts apps/server/test/evaluate.test.ts apps/server/test/engine-shape.test.ts apps/server/test/facts.test.ts apps/server/test/explain.test.ts apps/server/test/deepseek.test.ts",
     "test:prompt": "node --import tsx --test apps/server/test/explain.test.ts",
     "test:e2e": "playwright test",
     "test:e2e:desktop": "playwright test --project=desktop",
-    "check:secrets": "node scripts/check-secrets.mjs"
+    "check:secrets": "node scripts/check-secrets.mjs",
+    "check:copy": "node scripts/check-copy.mjs",
+    "check:docs": "node scripts/check-docs.mjs"
   },
   "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
     "@playwright/test": "^1.49.1",
     "@types/node": "^22.10.2",
     "concurrently": "^9.1.2",
