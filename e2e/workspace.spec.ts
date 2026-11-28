@@ -29,12 +29,49 @@ test('empty state, import sample, board and move list', async ({ page }) => {
   await expect(page.getByTestId('inspector-panel-overview')).toContainText('白方将杀获胜');
 });
 
+test('the london rapid sample imports with its lichess annotations', async ({ page }) => {
+  await page.goto('/');
+  await page.getByTestId('board-empty').getByRole('button', { name: '载入棋谱' }).click();
+  await page.getByTestId('sample-london-rapid').click();
+  await page.getByTestId('import-submit').click();
+
+  await expect(page.getByTestId('import-sheet')).toBeHidden();
+  await expect(page.getByTestId('game-meta')).toContainText('29 步');
+  await expect(page.getByTestId('game-meta')).toContainText('1-0');
+  await expect(page.getByTestId('move-21')).toContainText('Qxe7');
+});
+
+test('a branch keeps the captures made before the branch point', async ({ page }) => {
+  await page.goto('/');
+  await page.getByTestId('board-empty').getByRole('button', { name: '载入棋谱' }).click();
+  await page.getByTestId('sample-london-rapid').click();
+  await page.getByTestId('import-submit').click();
+  await expect(page.getByTestId('import-sheet')).toBeHidden();
+
+  // 翻到 11...Qxe7：主线这时双方各吃掉一个象。
+  await page.keyboard.press('End');
+  for (let step = 0; step < 7; step++) await page.keyboard.press('ArrowLeft');
+  await expect(page.getByTestId('capture-black')).toContainText('♝');
+  await expect(page.getByTestId('capture-white')).toContainText('♝');
+
+  // 从这一步接出支线，再走 Qxb7 吃一个兵。
+  await page.locator('.sq[data-square="b3"]').click();
+  await page.locator('.sq[data-square="b7"]').click();
+  await expect(page.getByTestId('board-controls')).toContainText('支线');
+
+  // 支线里的吃子账必须继承主线，而不是从零重算。
+  await expect(page.getByTestId('capture-black')).toContainText('♝');
+  await expect(page.getByTestId('capture-white')).toContainText('♝');
+  await expect(page.getByTestId('capture-ledger')).toContainText('白方 +1');
+});
+
 test('keyboard navigation and flip', async ({ page }) => {
   await page.goto('/');
   await page.getByTestId('board-empty').getByRole('button', { name: '载入棋谱' }).click();
   await page.getByTestId('sample-scholar').click();
   await page.getByTestId('import-submit').click();
   await expect(page.getByTestId('move-6')).toHaveClass(/is-active/);
+  await expect(page.locator('.board-pieces')).toHaveClass(/no-anim/);
 
   await page.keyboard.press('Home');
   await expect(
@@ -48,9 +85,16 @@ test('keyboard navigation and flip', async ({ page }) => {
   await page.keyboard.press('ArrowLeft');
   await expect(page.getByTestId('move-5')).toHaveClass(/is-active/);
   await expect(page.getByTestId('move-6')).not.toHaveClass(/is-active/);
+  // 相邻一步要滑过去，不能直接瞬移。
+  await expect(page.locator('.board-pieces')).not.toHaveClass(/no-anim/);
 
   await page.keyboard.press('ArrowRight');
   await expect(page.getByTestId('move-6')).toHaveClass(/is-active/);
+
+  // 跨多步跳转不做位移，避免棋子乱飞。
+  await page.keyboard.press('Home');
+  await expect(page.locator('.board-pieces')).toHaveClass(/no-anim/);
+  await page.keyboard.press('End');
 
   await expect(page.locator('.sq').first()).toHaveAttribute('data-square', 'a8');
   await page.keyboard.press('f');
@@ -59,13 +103,16 @@ test('keyboard navigation and flip', async ({ page }) => {
   await expect(page.locator('.sq').first()).toHaveAttribute('data-square', 'a8');
 });
 
-test('clicking a move updates the position', async ({ page }) => {
+test('clicking a move updates the position', async ({ page }, testInfo) => {
   await page.goto('/');
   await page.getByTestId('board-empty').getByRole('button', { name: '载入棋谱' }).click();
   await page.getByTestId('sample-scholar').click();
   await page.getByTestId('import-submit').click();
   await expect(page.getByTestId('move-6')).toHaveClass(/is-active/);
 
+  if (testInfo.project.name === 'mobile') {
+    await page.getByTestId('mobile-tab-moves').click();
+  }
   await page.getByTestId('move-0').click();
   await expect(page.getByTestId('move-0')).toHaveClass(/is-active/);
   await expect(page.getByTestId('board-controls')).toContainText('轮到黑方');
