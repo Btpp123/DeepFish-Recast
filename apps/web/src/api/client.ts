@@ -101,8 +101,13 @@ export function analyzePosition(
 export function evaluatePositions(
   fens: string[],
   depth = 10,
+  timeoutMs?: number,
 ): Promise<ApiResponse<EvaluateData>> {
-  return postApi('/api/evaluate', { fens, depth }, evaluateDataSchema);
+  return postApi('/api/evaluate', {
+    fens,
+    depth,
+    ...(timeoutMs !== undefined ? { timeoutMs } : {}),
+  }, evaluateDataSchema);
 }
 
 export function explainPosition(

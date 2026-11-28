@@ -261,6 +261,94 @@ test('returning from a branch restores cached engine and coach results', async (
   expect(explainCalls).toBe(1);
 });
 
+test('the eval bar keeps a numeric score when the curve is hidden', async ({ page }) => {
+  await mockHealth(page, true);
+  await mockEvaluate(page);
+
+  await page.goto('/');
+  await loadScholar(page);
+  await expect(page.getByTestId('eval-bar-score')).toContainText('+1.6');
+
+  await page.getByTestId('open-settings').click();
+  await page.getByTestId('setting-curve').uncheck();
+  await page.getByTestId('settings-sheet').getByRole('button', { name: '关闭' }).click();
+
+  await expect(page.getByTestId('eval-bar-score')).toContainText('+1.6');
+});
+
+test('a branch move gets a quick approximate score at depth 10', async ({ page }, testInfo) => {
+  const quickRequests: Array<{ fens: string[]; depth?: number; timeoutMs?: number }> = [];
+
+  await mockHealth(page, true);
+  await page.route('**/api/evaluate', async (route) => {
+    const body = route.request().postDataJSON() as {
+      fens: string[];
+      depth?: number;
+      timeoutMs?: number;
+    };
+
+    if (body.fens.length === 1 && body.timeoutMs === 2000) {
+      quickRequests.push(body);
+      await route.fulfill({
+        json: {
+          ok: true,
+          data: {
+            depth: body.depth ?? 10,
+            elapsedMs: 30,
+            results: [{
+              fen: body.fens[0],
+              ok: true,
+              score: { type: 'cp', value: 123, text: '+1.23' },
+              best: { uci: 'e2e4', san: 'e4', from: 'e2', to: 'e4' },
+            }],
+          },
+        },
+      });
+      return;
+    }
+
+    await route.fulfill({
+      json: {
+        ok: true,
+        data: {
+          depth: body.depth ?? 10,
+          elapsedMs: 10,
+          results: body.fens.map((fen) => ({
+            fen,
+            ok: true,
+            score: { type: 'cp', value: 20, text: '+0.20' },
+            best: { uci: 'e2e4', san: 'e4', from: 'e2', to: 'e4' },
+          })),
+        },
+      },
+    });
+  });
+
+  await page.goto('/');
+  await loadScholar(page);
+  await page.keyboard.press('Home');
+  await page.keyboard.press('ArrowRight');
+
+  await page.locator('.sq[data-square="e7"]').click();
+  await page.locator('.sq[data-square="e5"]').click();
+
+  await showMobileTab(page, testInfo.project.name, 'moves');
+  await expect(page.getByTestId('branch-panel')).toBeVisible();
+  await expect(page.getByTestId('eval-bar-score')).toContainText('≈ +1.2');
+  await expect(page.locator('.eval-bar')).toHaveAttribute('title', '快速估算（10 层）');
+
+  expect(quickRequests).toHaveLength(1);
+  expect(quickRequests[0]?.fens).toHaveLength(1);
+  expect(quickRequests[0]?.depth).toBe(10);
+  expect(quickRequests[0]?.timeoutMs).toBe(2000);
+
+  // 回到主线再点回这条支线着法：应命中缓存，不再请求引擎。
+  await page.getByTestId('branch-back').click();
+  await page.getByTestId('branch-move-0').click();
+  await expect(page.getByTestId('eval-bar-score')).toContainText('≈ +1.2');
+  expect(quickRequests).toHaveLength(1);
+});
+
 test('scan failure stops the curve and offers a retry', async ({ page }, testInfo) => {
   await mockHealth(page, true);
   await page.route('**/api/evaluate', (route) => route.fulfill({

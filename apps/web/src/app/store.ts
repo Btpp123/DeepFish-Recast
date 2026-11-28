@@ -42,6 +42,11 @@ const ANALYZE_TIMEOUT_BY_DEPTH: Record<AnalyzeDepth, number> = {
   20: 12000,
 };
 
+/** 支线走棋后的快速估算：强度低、无候选，只求一个大致局势分。 */
+export const BRANCH_QUICK_DEPTH = 10;
+const BRANCH_QUICK_TIMEOUT_MS = 2000;
+const BRANCH_QUICK_DEBOUNCE_MS = 200;
+
 function normalizeAnalyzeDepth(value: unknown, fallback: AnalyzeDepth = DEFAULT_ANALYZE_DEPTH): AnalyzeDepth {
   const depth = Number(value);
   return (ANALYZE_DEPTHS as readonly number[]).includes(depth)
@@ -54,6 +59,7 @@ export interface SettingsState {
   showEvalBar: boolean;
   showMoveScores: boolean;
   showArrows: boolean;
+  branchAutoEval: boolean;
   scanDepth: number;
   analyzeDepth: AnalyzeDepth;
 }
@@ -98,6 +104,14 @@ export interface ExplainState {
   error: ApiError | null;
 }
 
+export interface QuickEvalState {
+  status: 'idle' | 'loading' | 'success' | 'error';
+  fen: string | null;
+  score: Score | null;
+  depth: number;
+  error: ApiError | null;
+}
+
 export interface RecapPoint {
   ply: number;
   san: string;
@@ -121,6 +135,7 @@ export interface AppState {
   scan: ScanState;
   analysis: AnalysisState;
   explain: ExplainState;
+  quickEval: QuickEvalState;
   recap: RecapPoint[];
   branch: BranchState | null;
   inBranch: boolean;
@@ -170,11 +185,20 @@ const IDLE_EXPLAIN: ExplainState = {
   error: null,
 };
 
+const IDLE_QUICK_EVAL: QuickEvalState = {
+  status: 'idle',
+  fen: null,
+  score: null,
+  depth: BRANCH_QUICK_DEPTH,
+  error: null,
+};
+
 export const DEFAULT_SETTINGS: SettingsState = {
   showCurve: true,
   showEvalBar: true,
   showMoveScores: true,
   showArrows: true,
+  branchAutoEval: true,
   scanDepth: 10,
   analyzeDepth: DEFAULT_ANALYZE_DEPTH,
 };
@@ -190,6 +214,7 @@ const BRANCH_ID_BASE = 1000;
  */
 const analysisCache = new Map<string, AnalyzeResult>();
 const explainCache = new Map<string, ExplainData>();
+const quickEvalCache = new Map<string, Score | null>();
 
 function loadSettings(): SettingsState {
   try {
@@ -202,6 +227,7 @@ function loadSettings(): SettingsState {
       showEvalBar: parsed.showEvalBar !== false,
       showMoveScores: parsed.showMoveScores !== false,
       showArrows: parsed.showArrows !== false,
+      branchAutoEval: parsed.branchAutoEval !== false,
       scanDepth: Number.isFinite(depth) ? Math.min(18, Math.max(8, Math.round(depth))) : 10,
       analyzeDepth: normalizeAnalyzeDepth(parsed.analyzeDepth),
     };
@@ -261,6 +287,7 @@ const initialState: AppState = {
   },
   analysis: IDLE_ANALYSIS,
   explain: IDLE_EXPLAIN,
+  quickEval: IDLE_QUICK_EVAL,
   recap: [],
   branch: null,
   inBranch: false,
@@ -278,6 +305,8 @@ export function createStore(): Store {
   let scanRunId = 0;
   let analysisRunId = 0;
   let explainRunId = 0;
+  let quickEvalRunId = 0;
+  let quickEvalTimer: ReturnType<typeof setTimeout> | null = null;
 
   function patch(partial: Partial<AppState>): void {
     state = { ...state, ...partial };
@@ -296,6 +325,136 @@ export function createStore(): Store {
   function activeCursor(): number {
     if (state.inBranch && state.branch) return state.branch.cursor;
     return state.cursor;
+  }
+
+  function quickEvalKey(fen: string): string {
+    return `${fen}|${BRANCH_QUICK_DEPTH}`;
+  }
+
+  function cancelQuickEval(): void {
+    if (quickEvalTimer !== null) {
+      clearTimeout(quickEvalTimer);
+      quickEvalTimer = null;
+    }
+    quickEvalRunId += 1;
+  }
+
+  /**
+   * 支线走棋后延迟估算：避开棋子位移动画，并让快速连走的中间局面被后来的局面取代。
+   */
+  function scheduleQuickEval(delayMs = BRANCH_QUICK_DEBOUNCE_MS): void {
+    cancelQuickEval();
+    if (
+      !state.inBranch
+      || !state.branch
+      || !state.game
+      || !state.settings.branchAutoEval
+      || !state.health.engineAvailable
+    ) return;
+
+    const fen = currentFen(state);
+    if (!fen) return;
+
+    const token = quickEvalRunId;
+    const gameId = state.gameId;
+    quickEvalTimer = setTimeout(() => {
+      quickEvalTimer = null;
+      void quickEvalFor(fen, gameId, token);
+    }, delayMs);
+  }
+
+  async function quickEvalFor(fen: string, gameId: number, token: number): Promise<void> {
+    if (
+      token !== quickEvalRunId
+      || gameId !== state.gameId
+      || !state.inBranch
+      || !state.branch
+      || currentFen(state) !== fen
+    ) return;
+
+    const terminal = terminalScore(new Chess(fen));
+    if (terminal) {
+      const score: Score = terminal.scoreMate !== null
+        ? { type: 'mate', value: terminal.scoreMate, text: terminal.scoreText }
+        : { type: 'cp', value: terminal.scoreCp ?? 0, text: terminal.scoreText };
+      quickEvalCache.set(quickEvalKey(fen), score);
+      patch({
+        quickEval: { status: 'success', fen, score, depth: BRANCH_QUICK_DEPTH, error: null },
+      });
+      return;
+    }
+
+    const cacheKey = quickEvalKey(fen);
+    if (quickEvalCache.has(cacheKey)) {
+      patch({
+        quickEval: {
+          status: 'success',
+          fen,
+          score: quickEvalCache.get(cacheKey) ?? null,
+          depth: BRANCH_QUICK_DEPTH,
+          error: null,
+        },
+      });
+      return;
+    }
+
+    // 正式分析优先：已经算过或正在算同一局面时，不再占一次引擎。
+    if (
+      analysisCache.has(`${fen}|${state.settings.analyzeDepth}|3`)
+      || (state.analysis.fen === fen
+        && (state.analysis.status === 'loading' || state.analysis.status === 'success'))
+    ) return;
+
+    patch({
+      quickEval: { status: 'loading', fen, score: null, depth: BRANCH_QUICK_DEPTH, error: null },
+    });
+
+    const response = await evaluatePositions([fen], BRANCH_QUICK_DEPTH, BRANCH_QUICK_TIMEOUT_MS);
+
+    if (
+      token !== quickEvalRunId
+      || gameId !== state.gameId
+      || !state.inBranch
+      || currentFen(state) !== fen
+    ) return;
+
+    if (!response.ok) {
+      patch({
+        quickEval: {
+          status: 'error',
+          fen,
+          score: null,
+          depth: BRANCH_QUICK_DEPTH,
+          error: response.error,
+        },
+      });
+      return;
+    }
+
+    const item = response.data.results[0];
+    if (!item || !item.ok) {
+      patch({
+        quickEval: {
+          status: 'error',
+          fen,
+          score: null,
+          depth: BRANCH_QUICK_DEPTH,
+          error: item && !item.ok ? item.error : null,
+        },
+      });
+      return;
+    }
+
+    quickEvalCache.set(cacheKey, item.score);
+    patch({
+      quickEval: {
+        status: 'success',
+        fen,
+        score: item.score,
+        depth: BRANCH_QUICK_DEPTH,
+        error: null,
+      },
+    });
   }
 
   return {
@@ -360,8 +519,10 @@ export function createStore(): Store {
       scanRunId++;
       analysisRunId++;
       explainRunId++;
+      cancelQuickEval();
       explainCache.clear();
       analysisCache.clear();
+      quickEvalCache.clear();
       const nextGameId = state.gameId + 1;
 
       patch({
@@ -384,6 +545,7 @@ export function createStore(): Store {
         },
         analysis: IDLE_ANALYSIS,
         explain: IDLE_EXPLAIN,
+        quickEval: IDLE_QUICK_EVAL,
         recap: [],
         branch: importedBranch,
         inBranch: false,
@@ -397,6 +559,7 @@ export function createStore(): Store {
         const next = Math.max(-1, Math.min(index, state.branch.moves.length - 1));
         if (next === state.branch.cursor) return;
         patch({ branch: { ...state.branch, cursor: next } });
+        scheduleQuickEval();
         return;
       }
       const next = Math.max(-1, Math.min(index, lineLength() - 1));
@@ -407,7 +570,8 @@ export function createStore(): Store {
     goToMain(index) {
       const next = Math.max(-1, Math.min(index, lineLength() - 1));
       if (!state.inBranch && next === state.cursor) return;
-      patch({ inBranch: false, cursor: next });
+      cancelQuickEval();
+      patch({ inBranch: false, cursor: next, quickEval: IDLE_QUICK_EVAL });
     },
 
     step(delta) {
@@ -437,7 +601,15 @@ export function createStore(): Store {
     },
 
     setHealth(health) {
+      const wasAvailable = state.health.engineAvailable;
       patch({ health });
+      if (health.engineAvailable === wasAvailable) return;
+      if (!health.engineAvailable) {
+        cancelQuickEval();
+        if (state.quickEval.status !== 'idle') patch({ quickEval: IDLE_QUICK_EVAL });
+        return;
+      }
+      scheduleQuickEval();
     },
 
     updateSettings(partial) {
@@ -451,7 +623,16 @@ export function createStore(): Store {
         ),
       };
       saveSettings(settings);
+
+      if (!settings.branchAutoEval) {
+        cancelQuickEval();
+        patch({ settings, quickEval: IDLE_QUICK_EVAL });
+        return;
+      }
+
+      const autoEvalChanged = settings.branchAutoEval !== state.settings.branchAutoEval;
       patch({ settings });
+      if (autoEvalChanged) scheduleQuickEval();
     },
 
     playMove(from, to, promotion) {
@@ -503,7 +684,9 @@ export function createStore(): Store {
         branchesDirty: true,
         analysis: IDLE_ANALYSIS,
         explain: IDLE_EXPLAIN,
+        quickEval: IDLE_QUICK_EVAL,
       });
+      scheduleQuickEval();
       return true;
     },
 
@@ -511,18 +694,21 @@ export function createStore(): Store {
       if (!state.branch) return;
       const cursor = Math.max(-1, Math.min(index, state.branch.moves.length - 1));
       patch({ inBranch: true, branch: { ...state.branch, cursor } });
+      scheduleQuickEval();
     },
 
     branchUndo() {
       if (!state.branch) return;
       const moves = state.branch.moves.slice(0, -1);
       if (moves.length === 0) {
+        cancelQuickEval();
         patch({
           branch: null,
           inBranch: false,
           branchesDirty: false,
           analysis: IDLE_ANALYSIS,
           explain: IDLE_EXPLAIN,
+          quickEval: IDLE_QUICK_EVAL,
         });
         return;
       }
@@ -538,22 +724,27 @@ export function createStore(): Store {
         branchesDirty: true,
         analysis: IDLE_ANALYSIS,
         explain: IDLE_EXPLAIN,
+        quickEval: IDLE_QUICK_EVAL,
       });
+      scheduleQuickEval();
     },
 
     clearBranch() {
+      cancelQuickEval();
       patch({
         branch: null,
         inBranch: false,
         branchesDirty: false,
         analysis: IDLE_ANALYSIS,
         explain: IDLE_EXPLAIN,
+        quickEval: IDLE_QUICK_EVAL,
       });
     },
 
     backToMain() {
       if (!state.inBranch) return;
-      patch({ inBranch: false });
+      cancelQuickEval();
+      patch({ inBranch: false, quickEval: IDLE_QUICK_EVAL });
     },
 
     markBranchExported() {
@@ -883,13 +1074,51 @@ export function explainForFen(
   return { status: 'success', fen, data: cached, error: null };
 }
 
-/** 优先用手动分析的深评分；没有就退回整局扫描的评分。 */
-export function currentEval(state: AppState): Score | null {
-  const analysis = analysisForFen(state, currentFen(state));
-  if (analysis.status === 'success' && analysis.data) return analysis.data.score;
+export interface CurrentEvalDetail {
+  score: Score | null;
+  /** 来自支线快速估算，界面上要标成“约”。 */
+  approximate: boolean;
+  pending: boolean;
+  depth: number | null;
+}
 
-  // 支线不写整局扫描的评分（验收 F05）。
-  if (state.inBranch) return null;
+/**
+ * 优先用手动分析的深评分；支线没有正式分析时用快速估算；
+ * 主线再退回整局扫描的评分。
+ */
+export function currentEvalDetail(state: AppState): CurrentEvalDetail {
+  const fen = currentFen(state);
+  const analysis = analysisForFen(state, fen);
+  if (analysis.status === 'success' && analysis.data) {
+    return {
+      score: analysis.data.score,
+      approximate: false,
+      pending: false,
+      depth: analysis.data.stats.depth,
+    };
+  }
+
+  if (state.inBranch) {
+    const quick = state.quickEval;
+    const matches = fen !== null && quick.fen === fen;
+    return {
+      score: matches && quick.status === 'success' ? quick.score : null,
+      approximate: matches && quick.status === 'success',
+      pending: matches && quick.status === 'loading',
+      depth: matches ? quick.depth : null,
+    };
+  }
+
   const index = state.cursor + 1;
-  return state.evals[index] ?? null;
+  return {
+    score: state.evals[index] ?? null,
+    approximate: false,
+    pending: false,
+    depth: null,
+  };
+}
+
+/** 优先用手动分析的深评分；没有就退回整局扫描或支线快速估算。 */
+export function currentEval(state: AppState): Score | null {
+  return currentEvalDetail(state).score;
 }

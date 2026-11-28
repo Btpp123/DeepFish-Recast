@@ -18,6 +18,7 @@ test('POST /api/evaluate returns per-position results in the shared shape', asyn
     const { status, body } = await postJson(baseUrl, '/api/evaluate', {
       fens: [START, AFTER_E4],
       depth: 10,
+      timeoutMs: 2500,
     });
     assert.equal(status, 200);
 
@@ -41,6 +42,7 @@ test('POST /api/evaluate returns per-position results in the shared shape', asyn
   });
 
   assert.equal(engine.calls.length, 2);
+  assert.equal(engine.calls[0]?.options.timeoutMs, 2500);
 });
 
 test('POST /api/evaluate resolves terminal positions locally', async () => {

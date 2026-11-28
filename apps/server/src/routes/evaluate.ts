@@ -49,6 +49,7 @@ export function createEvaluateRouter(engine: EngineService): Router {
     }
 
     const depth = parsed.data.depth ?? 10;
+    const timeoutMs = parsed.data.timeoutMs ?? EVALUATE_TIMEOUT_MS;
     const results: EvaluateItem[] = [];
 
     for (const fen of parsed.data.fens) {
@@ -80,7 +81,7 @@ export function createEvaluateRouter(engine: EngineService): Router {
         const analysis = await engine.analyze(fen, {
           depth,
           multipv: 1,
-          timeoutMs: EVALUATE_TIMEOUT_MS,
+          timeoutMs,
         });
         results.push({
           fen,

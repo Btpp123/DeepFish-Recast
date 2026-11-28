@@ -12,7 +12,7 @@ export interface SettingsPopoverHandle {
 }
 
 interface Toggle {
-  key: 'showCurve' | 'showEvalBar' | 'showMoveScores' | 'showArrows';
+  key: 'showCurve' | 'showEvalBar' | 'showMoveScores' | 'showArrows' | 'branchAutoEval';
   label: string;
   testId: string;
   input: HTMLInputElement;
@@ -23,6 +23,7 @@ const TOGGLE_DEFS = [
   { key: 'showEvalBar', label: '局势条', testId: 'setting-eval-bar' },
   { key: 'showMoveScores', label: '着法评分', testId: 'setting-move-scores' },
   { key: 'showArrows', label: '引擎箭头', testId: 'setting-arrows' },
+  { key: 'branchAutoEval', label: '支线自动估算', testId: 'setting-branch-auto-eval' },
 ] as const;
 
 export function createSettingsPopover(

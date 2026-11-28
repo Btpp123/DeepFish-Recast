@@ -80,10 +80,29 @@
   width: min(100%, 620px);
   margin-inline: auto;
 }
+.eval-bar-column {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  min-width: 30px;
+}
+
+.eval-bar-score {
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  white-space: nowrap;
+}
+
 .eval-bar {
   position: relative;
-  flex: none;
+  flex: 1 1 auto;
   width: 14px;
+  min-height: 0;
   overflow: hidden;
   border: 1px solid var(--line);
   border-radius: 999px;

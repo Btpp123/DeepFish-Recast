@@ -108,6 +108,7 @@ export const evaluateRequestSchema = z
   .object({
     fens: z.array(fenSchema).min(1).max(40),
     depth: z.number().int().min(4).max(24).optional(),
+    timeoutMs: z.number().int().min(500).max(15000).optional(),
   })
   .strict();
 export type EvaluateRequest = z.infer<typeof evaluateRequestSchema>;

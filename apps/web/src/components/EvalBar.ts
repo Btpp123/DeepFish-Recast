@@ -4,20 +4,31 @@ import { el } from '../ui/dom.js';
 
 export interface EvalBarHandle {
   element: HTMLElement;
-  update: (scoreCp: number | null, scoreMate: number | null, flipped: boolean) => void;
+  update: (
+    scoreCp: number | null,
+    scoreMate: number | null,
+    flipped: boolean,
+    options?: { approximate?: boolean; pending?: boolean; depth?: number | null },
+  ) => void;
 }
 
 export function createEvalBar(): EvalBarHandle {
   const white = el('div', { class: 'eval-bar-white' });
-  const element = el('div', {
+  const bar = el('div', {
     class: 'eval-bar',
     attrs: { role: 'img', 'aria-label': '局势条' },
   }, [white]);
+  const scoreLabel = el('span', {
+    class: 'eval-bar-score',
+    text: '—',
+    attrs: { 'data-testid': 'eval-bar-score', 'aria-hidden': 'true' },
+  });
+  const element = el('div', { class: 'eval-bar-column' }, [scoreLabel, bar]);
 
   return {
     element,
 
-    update(scoreCp, scoreMate, flipped) {
+    update(scoreCp, scoreMate, flipped, options = {}) {
       const norm = normFromScore(scoreCp, scoreMate);
       const fraction = whiteFraction(norm);
 
@@ -27,11 +38,23 @@ export function createEvalBar(): EvalBarHandle {
 
       const unknown = scoreCp === null && scoreMate === null;
       const percent = Math.round(fraction * 100);
-      element.setAttribute(
+      const approximate = !unknown && options.approximate === true;
+      const prefix = approximate ? '≈ ' : '';
+      const scoreText = unknown ? '—' : `${prefix}${compactScore(scoreCp, scoreMate)}`;
+      scoreLabel.textContent = options.pending ? '≈ …' : scoreText;
+
+      const title = options.pending
+        ? '支线快速估算中'
+        : approximate
+          ? `快速估算（${options.depth ?? '—'} 层）`
+          : unknown ? '暂无评分' : '评估';
+      bar.title = title;
+
+      bar.setAttribute(
         'aria-label',
         unknown
           ? '局势条，暂无评分'
-          : `局势条，白方占 ${percent}%，评分 ${compactScore(scoreCp, scoreMate)}`,
+          : `局势条，白方占 ${percent}%，${approximate ? '快速估算' : '评分'} ${compactScore(scoreCp, scoreMate)}`,
       );
     },
   };

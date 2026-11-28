@@ -15,7 +15,7 @@ import {
   analysisForFen,
   createStore,
   currentCounter,
-  currentEval,
+  currentEvalDetail,
   currentFen,
   currentFrame,
   currentLedger,
@@ -396,16 +396,30 @@ export function createAppShell(root: HTMLElement): void {
     app.classList.toggle('hide-move-scores', !state.settings.showMoveScores);
     app.classList.toggle('is-branch', state.inBranch);
 
-    const evalScore = currentEval(state);
+    const evalDetail = currentEvalDetail(state);
+    const evalScore = evalDetail.score;
     const evalCp = evalScore?.type === 'cp' ? evalScore.value : null;
     const evalMate = evalScore?.type === 'mate' ? evalScore.value : null;
-    evalBar.update(evalCp, evalMate, state.flip);
+    evalBar.update(evalCp, evalMate, state.flip, {
+      approximate: evalDetail.approximate,
+      pending: evalDetail.pending,
+      depth: evalDetail.depth,
+    });
 
-    const evalText = evalScore ? compactScore(evalCp, evalMate) : '—';
+    const evalText = evalDetail.pending
+      ? '…'
+      : evalScore
+        ? `${evalDetail.approximate ? '≈ ' : ''}${compactScore(evalCp, evalMate)}`
+        : '—';
     const evalSide = sideOf(evalCp, evalMate);
-    const evalTitle = evalScore
-      ? `${evalLabel(evalCp, evalMate)}${evalScore.type === 'cp' ? `（${evalScore.text}）` : ''}`
-      : '还没有评估';
+    const approximateSuffix = evalDetail.approximate
+      ? ` · 快速估算${evalDetail.depth ? `（${evalDetail.depth} 层）` : ''}`
+      : '';
+    const evalTitle = evalDetail.pending
+      ? '支线快速估算中'
+      : evalScore
+        ? `${evalLabel(evalCp, evalMate)}${evalScore.type === 'cp' ? `（${evalScore.text}）` : ''}${approximateSuffix}`
+        : '还没有评估';
 
     curve.render({
       evals: state.evals,
