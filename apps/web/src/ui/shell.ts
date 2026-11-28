@@ -409,7 +409,7 @@ export function createAppShell(root: HTMLElement): void {
     const evalText = evalDetail.pending
       ? '…'
       : evalScore
-        ? `${evalDetail.approximate ? '≈ ' : ''}${compactScore(evalCp, evalMate)}`
+        ? compactScore(evalCp, evalMate)
         : '—';
     const evalSide = sideOf(evalCp, evalMate);
     const approximateSuffix = evalDetail.approximate

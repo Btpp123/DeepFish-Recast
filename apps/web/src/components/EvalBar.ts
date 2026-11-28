@@ -39,9 +39,8 @@ export function createEvalBar(): EvalBarHandle {
       const unknown = scoreCp === null && scoreMate === null;
       const percent = Math.round(fraction * 100);
       const approximate = !unknown && options.approximate === true;
-      const prefix = approximate ? '≈ ' : '';
-      const scoreText = unknown ? '—' : `${prefix}${compactScore(scoreCp, scoreMate)}`;
-      scoreLabel.textContent = options.pending ? '≈ …' : scoreText;
+      const scoreText = unknown ? '—' : compactScore(scoreCp, scoreMate);
+      scoreLabel.textContent = options.pending ? '…' : scoreText;
 
       const title = options.pending
         ? '支线快速估算中'

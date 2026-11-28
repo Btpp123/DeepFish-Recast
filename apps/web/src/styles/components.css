@@ -90,11 +90,14 @@
 }
 
 .eval-bar-score {
+  width: 32px;
+  overflow: hidden;
   color: var(--text-muted);
   font-family: var(--font-mono);
   font-size: 10px;
   font-variant-numeric: tabular-nums;
   line-height: 1;
+  text-align: center;
   white-space: nowrap;
 }
 

@@ -334,7 +334,7 @@ test('a branch move gets a quick approximate score at depth 10', async ({ page }
 
   await showMobileTab(page, testInfo.project.name, 'moves');
   await expect(page.getByTestId('branch-panel')).toBeVisible();
-  await expect(page.getByTestId('eval-bar-score')).toContainText('≈ +1.2');
+  await expect(page.getByTestId('eval-bar-score')).toContainText('+1.2');
   await expect(page.locator('.eval-bar')).toHaveAttribute('title', '快速估算（10 层）');
 
   expect(quickRequests).toHaveLength(1);
@@ -345,7 +345,7 @@ test('a branch move gets a quick approximate score at depth 10', async ({ page }
   // 回到主线再点回这条支线着法：应命中缓存，不再请求引擎。
   await page.getByTestId('branch-back').click();
   await page.getByTestId('branch-move-0').click();
-  await expect(page.getByTestId('eval-bar-score')).toContainText('≈ +1.2');
+  await expect(page.getByTestId('eval-bar-score')).toContainText('+1.2');
   expect(quickRequests).toHaveLength(1);
 });
 
