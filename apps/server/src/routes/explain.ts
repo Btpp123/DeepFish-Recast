@@ -63,11 +63,50 @@ async function analyzeSnapshot(
   }
 }
 
+const SUMMARY_MARKER = /^(记住|总结|一句话记住|要点)/;
+
+/**
+ * 模型经常在【要点】前多写一段“记住 / 总结”。
+ * 这里按行级从正文尾部删掉它，并把被删掉的短句交回去，必要时当作要点兜底。
+ * 只看最后 4 个非空行，避免误删正文中间的句子。
+ */
+function dropSummaryTail(body: string): { text: string; tail: string } {
+  const lines = body.split('\n');
+  const nonEmpty = lines
+    .map((line, index) => ({ text: line.trim(), index }))
+    .filter((item) => item.text.length > 0);
+
+  const start = Math.max(0, nonEmpty.length - 4);
+  let markerIndex = -1;
+  for (let i = nonEmpty.length - 1; i >= start; i -= 1) {
+    if (SUMMARY_MARKER.test(nonEmpty[i]!.text)) {
+      markerIndex = nonEmpty[i]!.index;
+      break;
+    }
+  }
+  if (markerIndex < 0) return { text: body.trim(), tail: '' };
+
+  const kept = lines.slice(0, markerIndex).join('\n').trim();
+  // 整段正文只有“记住 + 一句话”时，不要清空正文。
+  if (!kept) return { text: body.trim(), tail: '' };
+
+  const markerText = lines[markerIndex]!.trim();
+  const inline = markerText.replace(/^(记住|总结|一句话记住|要点)\s*[:：]?\s*/, '').trim();
+  const rest = lines.slice(markerIndex + 1).join(' ').replace(/\s+/g, ' ').trim();
+  const tail = [inline, rest].filter(Boolean).join(' ').trim();
+
+  return { text: kept, tail };
+}
+
 function splitPoint(text: string): { text: string; point: string } {
   const match = /【要点】\s*([^\n]+)/.exec(text);
-  const point = match?.[1]?.trim().slice(0, 60) ?? '';
+  let point = match?.[1]?.trim().slice(0, 60) ?? '';
   const body = text.replace(/【要点】[\s\S]*$/, '').trim();
-  return { text: body || text.trim(), point };
+  const cleaned = body ? dropSummaryTail(body) : { text: '', tail: '' };
+
+  // 模型没写【要点】、只写了“记住 + 一句话”时，把那句话收为要点，避免丢信息。
+  if (!point && cleaned.tail) point = cleaned.tail.replace(/\s+/g, ' ').slice(0, 60);
+  return { text: cleaned.text || text.trim(), point };
 }
 
 function statusForLlmError(code: LlmError['code']): number {

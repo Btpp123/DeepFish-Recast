@@ -145,9 +145,16 @@ test('dryRun returns a stable prompt without calling the model', async () => {
 
     assert.match(system, /【要点】/);
     assert.match(user, /【事实卡】/);
-    assert.match(user, /实际着法：e4/);
-    assert.match(user, /引擎建议：e4/);
-    assert.match(user, /对手可能的应手：c5/);
+    assert.match(user, /实际着法：白方 e4/);
+    assert.match(user, /引擎建议：白方 e4/);
+    assert.match(user, /黑方可能的应手：c5/);
+    assert.match(user, /【候选判断】/);
+    assert.match(user, /首选和次选只差约 0.10 个兵，几乎一样/);
+    assert.match(user, /实际这步：就是引擎首选/);
+    assert.match(user, /更好的选择：没有。/);
+    assert.match(user, /一步将杀：没有/);
+    assert.match(user, /能白吃[^\n]*：没有/);
+    assert.doesNotMatch(user, /^【证据冲突】$/m);
     assert.equal(parsed.data.data.meta.moveVerified, true);
     assert.equal(parsed.data.data.meta.playedIsTop, true);
     assert.equal(parsed.data.data.meta.hasAlternatives, true);
@@ -160,7 +167,7 @@ test('dryRun returns a stable prompt without calling the model', async () => {
   // 黄金快照：提示词结构或事实变化时，必须显式更新这个哈希。
   assert.equal(
     hash,
-    '1dea08b2ffe601eb6eccdcc7129a1d68d9f56bd30214598c851a0718a08c04e7',
+    '50bd026373fb7ac00991dec1339575ea88a0f906814a8e9be16ebd760a2ddbd7',
     `prompt hash: ${hash}`,
   );
 });
@@ -179,6 +186,8 @@ test('explain returns text, point and metadata', async () => {
     }
 
     assert.match(parsed.data.data.text, /这一步想抢中心/);
+    // FakeLlm 的默认回复在【要点】前多写了一段“记住”，必须被确定性删掉。
+    assert.doesNotMatch(parsed.data.data.text, /记住/);
     assert.doesNotMatch(parsed.data.data.text, /【要点】/);
     assert.equal(parsed.data.data.point, '先看 f7 的兵。');
     assert.equal(parsed.data.data.attempts, 1);
@@ -191,8 +200,79 @@ test('explain returns text, point and metadata', async () => {
   assert.match(llm.calls[0]?.messages[1]?.content ?? '', /【事实卡】/);
 });
 
-test('broken move chain is not trusted but still gets an explanation', async () => {
+test('a trailing remember block is removed and reused as the point', async () => {
   const llm = new FakeLlm();
+  llm.response = [
+    '这一段讲实质内容。',
+    '',
+    '记住',
+    '',
+    'dxc6 吃马是首选。',
+  ].join('\n');
+
+  await withServer(new ScriptedEngine(), async (baseUrl) => {
+    const { status, body } = await postJson(baseUrl, '/api/explain', REQUEST);
+    assert.equal(status, 200);
+
+    const parsed = apiResponseSchema(explainDataSchema).safeParse(body);
+    assert.equal(parsed.success, true);
+    if (!parsed.success || !parsed.data.ok) {
+      assert.fail('explain 返回了失败响应');
+    }
+
+    assert.equal(parsed.data.data.text, '这一段讲实质内容。');
+    assert.equal(parsed.data.data.point, 'dxc6 吃马是首选。');
+    assert.doesNotMatch(parsed.data.data.text, /记住/);
+  }, llm);
+});
+
+test('a remember block before 【要点】 is removed without losing the point', async () => {
+  const llm = new FakeLlm();
+  llm.response = '正文一。\n\n记住\n\ndxc6 吃马是首选。\n【要点】真正的要点。';
+
+  await withServer(new ScriptedEngine(), async (baseUrl) => {
+    const { status, body } = await postJson(baseUrl, '/api/explain', REQUEST);
+    assert.equal(status, 200);
+
+    const parsed = apiResponseSchema(explainDataSchema).safeParse(body);
+    assert.equal(parsed.success, true);
+    if (!parsed.success || !parsed.data.ok) {
+      assert.fail('explain 返回了失败响应');
+    }
+
+    assert.equal(parsed.data.data.text, '正文一。');
+    assert.equal(parsed.data.data.point, '真正的要点。');
+    assert.doesNotMatch(parsed.data.data.text, /记住|dxc6 吃马是首选/);
+  }, llm);
+});
+
+test('a remember sentence in the middle of the body is kept', async () => {
+  const llm = new FakeLlm();
+  llm.response = [
+    '第一段。',
+    '记住这一点很重要，它决定了后面的走法。',
+    '第二段。',
+    '第三段。',
+    '第四段。',
+    '第五段。',
+  ].join('\n\n');
+
+  await withServer(new ScriptedEngine(), async (baseUrl) => {
+    const { status, body } = await postJson(baseUrl, '/api/explain', REQUEST);
+    assert.equal(status, 200);
+
+    const parsed = apiResponseSchema(explainDataSchema).safeParse(body);
+    assert.equal(parsed.success, true);
+    if (!parsed.success || !parsed.data.ok) {
+      assert.fail('explain 返回了失败响应');
+    }
+
+    assert.match(parsed.data.data.text, /记住这一点很重要/);
+    assert.match(parsed.data.data.text, /第五段。/);
+  }, llm);
+});
+
+test('broken move chain is not trusted but still gets an explanation', async () => {  const llm = new FakeLlm();
 
   await withServer(new ScriptedEngine(), async (baseUrl) => {
     const { status, body } = await postJson(baseUrl, '/api/explain', {
