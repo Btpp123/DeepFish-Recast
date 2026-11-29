@@ -162,4 +162,4 @@ deepfish-v2/
 
 ## 许可
 
-沿用 v1 的 MIT 许可。
+MIT，全文见 [LICENSE](LICENSE)。
