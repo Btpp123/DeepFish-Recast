@@ -29,6 +29,38 @@ test('empty state, import sample, board and move list', async ({ page }) => {
   await expect(page.getByTestId('inspector-panel-overview')).toContainText('白方将杀获胜');
 });
 
+test('health check retries after the backend comes up', async ({ page }) => {
+  let calls = 0;
+  await page.route('**/api/health', (route) => {
+    calls += 1;
+    if (calls === 1) {
+      return route.fulfill({
+        status: 503,
+        json: {
+          ok: false,
+          error: { code: 'NETWORK', message: '后端还没起来' },
+        },
+      });
+    }
+    return route.fulfill({
+      json: {
+        ok: true,
+        data: {
+          server: 'ok',
+          version: 'test',
+          engine: { available: true },
+          llm: { configured: false },
+        },
+      },
+    });
+  });
+
+  await page.goto('/');
+  await expect(page.getByTestId('engine-status')).toContainText('后端未连接');
+  await expect(page.getByTestId('engine-status')).toContainText('引擎就绪', { timeout: 5000 });
+  expect(calls).toBeGreaterThanOrEqual(2);
+});
+
 test('the london rapid sample imports with its lichess annotations', async ({ page }) => {
   await page.goto('/');
   await page.getByTestId('board-empty').getByRole('button', { name: '载入棋谱' }).click();
@@ -101,6 +133,12 @@ test('keyboard navigation and flip', async ({ page }) => {
   await expect(page.locator('.sq').first()).toHaveAttribute('data-square', 'h1');
   await page.keyboard.press('F');
   await expect(page.locator('.sq').first()).toHaveAttribute('data-square', 'a8');
+
+  // 翻转重建格子后，键盘焦点不能丢到 body 上。
+  await page.locator('.sq[data-square="e2"]').focus();
+  await page.keyboard.press('f');
+  await expect(page.locator('.sq[data-square="e2"]')).toBeFocused();
+  await page.keyboard.press('F');
 });
 
 test('clicking a move updates the position', async ({ page }, testInfo) => {

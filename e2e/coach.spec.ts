@@ -81,6 +81,48 @@ test('coach explains a move and reuses the cached explanation', async ({ page })
   expect(explainCalls).toBe(1);
 });
 
+test('coach explains a branch move even when the mainline is at the opening', async ({ page }) => {
+  await mockHealth(page, true);
+  await page.route('**/api/explain', (route) => route.fulfill({
+    json: {
+      ok: true,
+      data: {
+        text: '这一步把兵放到 e4。',
+        point: '先占中心。',
+        model: 'fake-deepseek',
+        attempts: 1,
+        elapsedMs: 20,
+        meta: {
+          moveVerified: true,
+          isForced: false,
+          playedIsTop: true,
+          hasAlternatives: false,
+          hasPrev: false,
+          playedAnchor: 'e2',
+          replyAnchor: null,
+          motifs: [],
+          knowledgeGames: [],
+        },
+      },
+    },
+  }));
+
+  await loadScholar(page);
+  await page.keyboard.press('Home');
+
+  // 主线还停在开局（cursor=-1），在棋盘上接出一步支线。
+  await page.locator('.sq[data-square="e2"]').click();
+  await page.locator('.sq[data-square="e4"]').click();
+  if (await page.getByTestId('mobile-tabs').isVisible()) {
+    await page.getByTestId('mobile-tab-inspector').click();
+  }
+
+  await page.getByTestId('inspector-tab-coach').click();
+  await expect(page.getByTestId('inspector-panel-coach')).toContainText('让教练用大白话讲讲这一步');
+  await page.getByTestId('coach-explain').click();
+  await expect(page.getByTestId('coach-text')).toContainText('这一步把兵放到 e4');
+});
+
 test('coach shows setup instructions without a key', async ({ page }) => {
   await mockHealth(page, false);
 
