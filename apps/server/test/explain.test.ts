@@ -155,6 +155,8 @@ test('dryRun returns a stable prompt without calling the model', async () => {
     assert.match(user, /一步将杀：没有/);
     assert.match(user, /能白吃[^\n]*：没有/);
     assert.match(user, /【这一步动过的那个子/);
+    assert.match(user, /这份清单只用来核对，不要整段复述/);
+    assert.match(system, /25\. 【这一步动过的那个子能去哪】是核对用的完整清单/);
     assert.doesNotMatch(user, /^【证据冲突】$/m);
     assert.equal(parsed.data.data.meta.moveVerified, true);
     assert.equal(parsed.data.data.meta.playedIsTop, true);
@@ -168,7 +170,7 @@ test('dryRun returns a stable prompt without calling the model', async () => {
   // 黄金快照：提示词结构或事实变化时，必须显式更新这个哈希。
   assert.equal(
     hash,
-    'bbcbe001d1fba01190875be1a0fe948ae77714c0ac78783166a41c9159967a99',
+    '0d127fded244714cef3834df967499f3559bdf6b5b4334ff10d687bb91023726',
     `prompt hash: ${hash}`,
   );
 });
