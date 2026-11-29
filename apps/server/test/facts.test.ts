@@ -3,7 +3,7 @@ import test from 'node:test';
 
 import type { EngineSnapshot } from '@deepfish/contracts';
 
-import { buildFacts } from '../src/coach/facts.js';
+import { buildFacts, pieceMapOf } from '../src/coach/facts.js';
 import type { BuildFactsInput } from '../src/coach/facts.js';
 import { buildExplainPrompt } from '../src/coach/prompt.js';
 
@@ -390,6 +390,16 @@ test('the moved piece map lists attacks and keeps blocked captures separate', ()
   assert.ok(facts.pieceMap.attacks.some((attack) => attack.square === 'a2' && attack.san === 'Qxa2'));
   assert.ok(facts.pieceMap.controls.some((control) => control.square === 'b2'));
   assert.equal(facts.pieceMap.blockedCaptures.some((item) => item.square === 'b1'), false);
+});
+
+test('an en passant capture is listed as an attack, not an empty square', () => {
+  const fen = '4k3/8/8/3pP3/8/8/8/4K3 w - d6 0 2';
+  const map = pieceMapOf(fen, 'e5');
+
+  assert.ok(map);
+  assert.ok(map.attacks.some((attack) =>
+    attack.square === 'd6' && attack.piece === 'p' && attack.san === 'exd6'));
+  assert.equal(map.controls.some((control) => control.square === 'd6'), false);
 });
 
 test('a king cannot capture a defended pawn and the reason is recorded', () => {

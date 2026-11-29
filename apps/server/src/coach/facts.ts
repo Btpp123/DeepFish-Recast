@@ -1078,7 +1078,7 @@ function firstPieceBeyond(game: Chess, from: Square, to: Square): Square | null 
  * 这一步动过的子能去哪：吃谁、护谁、吃不了谁及原因、还能落到哪些空格。
  * 与 v1 的 pieceMap 同口径；护谁只报“对方真的吃得着、而且吃得回来”的子。
  */
-function pieceMapOf(fen: string, square: Square): PieceMapFacts | null {
+export function pieceMapOf(fen: string, square: Square): PieceMapFacts | null {
   let game: Chess;
   try {
     game = new Chess(fen);
@@ -1094,6 +1094,16 @@ function pieceMapOf(fen: string, square: Square): PieceMapFacts | null {
   const controls: PieceMapControl[] = [];
 
   for (const move of legalMoves) {
+    // 吃过路兵时目标格是空的，必须用 move.captured 判断，否则会被误写成“空格”。
+    if (move.captured) {
+      attacks.push({
+        square: move.to,
+        san: move.san,
+        piece: move.captured,
+        value: PIECE_VALUE[move.captured],
+      });
+      continue;
+    }
     const target = game.get(move.to);
     if (!target) {
       controls.push({ square: move.to, san: move.san });
