@@ -71,6 +71,10 @@ export function createTopBar(
     text: '未载入棋谱',
     attrs: { 'data-testid': 'game-meta' },
   });
+  const warning = el('span', {
+    class: 'topbar-warning',
+    attrs: { 'data-testid': 'timeline-warning', hidden: 'true' },
+  });
 
   const brand = el('div', { class: 'brand' }, [
     el('span', { class: 'brand-mark', text: 'DF' }),
@@ -101,10 +105,12 @@ export function createTopBar(
     element: el('header', {
       class: 'topbar',
       attrs: { 'data-testid': 'topbar' },
-    }, [brand, gameLabel, actions]),
+    }, [brand, gameLabel, warning, actions]),
 
     render(state) {
       gameLabel.textContent = gameMeta(state);
+      warning.hidden = !state.warning;
+      warning.textContent = state.warning ?? '';
       exportButton.disabled = !state.game;
       if (state.game) exportButton.removeAttribute('title');
       else exportButton.title = '载入棋谱后可导出';

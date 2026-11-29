@@ -374,7 +374,7 @@ export function createAppShell(root: HTMLElement): void {
 
     const flipChanged = state.flip !== lastFlip;
     const adjacent = !viewChanged && Math.abs(activeCursor - lastActive) === 1 && !gameChanged;
-    const animate = (adjacent || animateNext) && !flipChanged;
+    const animate = (adjacent || animateNext) && !flipChanged && state.warning === null;
     const arrows = state.settings.showArrows && analysis.status === 'success'
       ? arrowsFrom(analysis.data)
       : [];
@@ -538,22 +538,48 @@ export function createAppShell(root: HTMLElement): void {
     }
   });
 
-  void fetchHealth().then((result) => {
-    if (!result.ok) {
-      store.setHealth({
-        status: 'down',
-        engineAvailable: false,
-        llmConfigured: false,
-        error: result.error.message,
-      });
-      return;
-    }
+  let healthChecking = false;
+  let healthFailures = 0;
+  let healthRetryTimer: number | null = null;
 
-    store.setHealth({
-      status: 'ok',
-      engineAvailable: result.data.engine.available,
-      llmConfigured: result.data.llm.configured,
-      error: null,
+  function checkHealth(): void {
+    if (healthChecking) return;
+    healthChecking = true;
+    void fetchHealth().then((result) => {
+      healthChecking = false;
+      if (!result.ok) {
+        store.setHealth({
+          status: 'down',
+          engineAvailable: false,
+          llmConfigured: false,
+          error: result.error.message,
+        });
+        const delay = Math.min(30000, 1000 * 2 ** Math.min(healthFailures, 4));
+        healthFailures += 1;
+        if (healthRetryTimer !== null) window.clearTimeout(healthRetryTimer);
+        healthRetryTimer = window.setTimeout(() => {
+          healthRetryTimer = null;
+          checkHealth();
+        }, delay);
+        return;
+      }
+
+      healthFailures = 0;
+      if (healthRetryTimer !== null) {
+        window.clearTimeout(healthRetryTimer);
+        healthRetryTimer = null;
+      }
+      store.setHealth({
+        status: 'ok',
+        engineAvailable: result.data.engine.available,
+        llmConfigured: result.data.llm.configured,
+        error: null,
+      });
     });
+  }
+
+  void checkHealth();
+  window.addEventListener('focus', () => {
+    if (store.getState().health.status !== 'ok') checkHealth();
   });
 }

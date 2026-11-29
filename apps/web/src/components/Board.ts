@@ -268,8 +268,10 @@ export function createBoard(options: BoardOptions = {}): BoardHandle {
     show(frame, options) {
       const flipChanged = options.flipped !== flipped;
       if (flipChanged) {
+        const hadFocus = squaresLayer.contains(document.activeElement);
         flipped = options.flipped;
         buildSquares();
+        if (hadFocus) focusSquare(focusedSquare);
       }
 
       const animate = Boolean(options.animate) && !flipChanged;

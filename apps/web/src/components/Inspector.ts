@@ -407,7 +407,8 @@ export function createInspector(
       return panel;
     }
 
-    if (state.cursor < 0) {
+    const activeCursor = state.inBranch ? (state.branch?.cursor ?? -1) : state.cursor;
+    if (activeCursor < 0) {
       panel.replaceChildren(note('这是开局。先翻到一步棋，再让教练讲。'));
       return panel;
     }

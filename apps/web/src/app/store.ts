@@ -450,7 +450,13 @@ export function createStore(): Store {
       analysisCache.has(`${fen}|${state.settings.analyzeDepth}|3`)
       || (state.analysis.fen === fen
         && (state.analysis.status === 'loading' || state.analysis.status === 'success'))
-    ) return;
+    ) {
+      // 这里可能刚由走子置成了 loading；不能让等待态留在这里，否则分析失败后会永久“估算中”。
+      if (state.quickEval.status === 'loading' && state.quickEval.fen === fen) {
+        patch({ quickEval: IDLE_QUICK_EVAL });
+      }
+      return;
+    }
 
     patch({
       quickEval: { status: 'loading', fen, score: null, depth: BRANCH_QUICK_DEPTH, error: null },
@@ -538,30 +544,43 @@ export function createStore(): Store {
         return false;
       }
 
-      const timeline = buildTimeline(parsed.startFen, parsed.moves);
-      const check = verifyTimeline(timeline, parsed.startFen, parsed.moves);
-      const imported = parsed.variations?.[0];
-      const importedBaseFen = imported
-        ? imported.atPly < 0
-          ? parsed.startFen
-          : parsed.moves[imported.atPly]?.afterFen ?? parsed.startFen
-        : parsed.startFen;
-      const importedBranch: BranchState | null = imported && imported.moves.length > 0
-        ? {
-          atPly: imported.atPly,
-          baseFen: importedBaseFen,
-          moves: imported.moves,
-          cursor: -1,
-          timeline: buildTimeline(importedBaseFen, imported.moves, BRANCH_ID_BASE),
-        }
-        : null;
-      const game: GameDoc = {
-        headers: parsed.headers,
-        startFen: parsed.startFen,
-        result: parsed.result,
-        moves: parsed.moves,
-        source,
-      };
+      let timeline: TimelineFrame[];
+      let check: ReturnType<typeof verifyTimeline>;
+      let importedBranch: BranchState | null;
+      let game: GameDoc;
+      try {
+        timeline = buildTimeline(parsed.startFen, parsed.moves);
+        check = verifyTimeline(timeline, parsed.startFen, parsed.moves);
+        const imported = parsed.variations?.[0];
+        const importedBaseFen = imported
+          ? imported.atPly < 0
+            ? parsed.startFen
+            : parsed.moves[imported.atPly]?.afterFen ?? parsed.startFen
+          : parsed.startFen;
+        importedBranch = imported && imported.moves.length > 0
+          ? {
+            atPly: imported.atPly,
+            baseFen: importedBaseFen,
+            moves: imported.moves,
+            cursor: -1,
+            timeline: buildTimeline(importedBaseFen, imported.moves, BRANCH_ID_BASE),
+          }
+          : null;
+        game = {
+          headers: parsed.headers,
+          startFen: parsed.startFen,
+          result: parsed.result,
+          moves: parsed.moves,
+          source,
+        };
+      } catch {
+        patch({
+          importing: false,
+          importError: '棋谱能解析，但棋局重建失败。请检查 PGN 里的变着或 FEN 头。',
+          phase: hadGame ? 'ready' : 'error',
+        });
+        return false;
+      }
 
       scanRunId++;
       analysisRunId++;
@@ -946,6 +965,8 @@ export function createStore(): Store {
         patch({
           analysis: { status: 'error', fen, data: null, error: response.error, requestedDepth: depth },
         });
+        // 支线里本来就该有快速估算；正式分析失败后补一次，避免评估条停在“—”。
+        if (inBranch) scheduleQuickEval();
         return;
       }
 
@@ -1048,7 +1069,7 @@ export function createStore(): Store {
       }
 
       explainCache.set(fen, response.data);
-      const recap = response.data.point
+      const recap = !inBranch && response.data.point
         ? [
           ...state.recap,
           { ply: move.ply, san: move.san, text: response.data.point },

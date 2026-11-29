@@ -73,6 +73,14 @@
 .btn-block { width: 100%; }
 
 /* 棋盘 */
+.topbar-warning {
+  color: var(--warn);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.topbar-warning[hidden] { display: none; }
+
 .board-row {
   display: flex;
   align-items: stretch;
