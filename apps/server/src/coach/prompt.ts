@@ -234,14 +234,14 @@ function engineEffectLines(facts: CoachFacts): string[] {
   ];
 }
 
-function protectionAt(piece: ProtectionPiece): string {
-  return `${piece.square} 的${PIECE_NAME[piece.piece]}`;
+function protectionAt(piece: ProtectionPiece, color: Color): string {
+  return `${piece.square} 的${color === 'w' ? '白' : '黑'}${PIECE_NAME[piece.piece]}`;
 }
 
-function guardText(list: ProtectionPiece[]): string {
+function guardText(list: ProtectionPiece[], color: Color): string {
   if (list.length === 0) return '没人';
-  if (list.length === 1) return `只有 ${protectionAt(list[0]!)} 一个人`;
-  return `有 ${list.map(protectionAt).join('、')}`;
+  if (list.length === 1) return `只有 ${protectionAt(list[0]!, color)} 一个人`;
+  return `有 ${list.map((piece) => protectionAt(piece, color)).join('、')}`;
 }
 
 /** 这一步给谁补了保护 / 让谁没人守了。 */
@@ -249,24 +249,29 @@ function protectionLines(facts: CoachFacts): string[] {
   const protection = facts.protection;
   if (!protection) return [];
 
+  const mover = facts.mover;
+  const foe: Color = mover === 'w' ? 'b' : 'w';
+  const own = (piece: ProtectionPiece): string => protectionAt(piece, mover);
+  const rival = (piece: ProtectionPiece): string => protectionAt(piece, foe);
+
   const rows = ['【这一步给谁补了保护 / 让谁没人守了（按规则复算）】'];
   for (const change of protection.gained) {
     rows.push(
-      `- 补了保护：${protectionAt(change)}（盯着它的是 ${change.attackedBy.map(protectionAt).join('、')}）`
-      + ` —— 守它的子：走之前${guardText(change.defBefore)}，现在多了 ${change.by.map(protectionAt).join('、')}。`,
+      `- 补了保护：${own(change)}（盯着它的是 ${change.attackedBy.map(rival).join('、')}）`
+      + ` —— 守它的子：走之前${guardText(change.defBefore, mover)}，现在多了 ${change.by.map(own).join('、')}。`,
     );
   }
   for (const change of protection.lost) {
     rows.push(
-      `- 失去了保护：${protectionAt(change)}（盯着它的是 ${change.attackedBy.map(protectionAt).join('、')}）`
-      + ` —— 走之前${guardText(change.defBefore)}，${change.by.map(protectionAt).join('、')}走开后`
-      + `${change.defNow.length > 0 ? `只剩 ${change.defNow.map(protectionAt).join('、')} 守着` : '就没人守它了'}。`,
+      `- 失去了保护：${own(change)}（盯着它的是 ${change.attackedBy.map(rival).join('、')}）`
+      + ` —— 走之前${guardText(change.defBefore, mover)}，${change.by.map(own).join('、')}走开后`
+      + `${change.defNow.length > 0 ? `只剩 ${change.defNow.map(own).join('、')} 守着` : '就没人守它了'}。`,
     );
   }
   for (const change of protection.opened) {
     rows.push(
-      `- 多了一个保护者：${protectionAt(change)}（盯着它的是 ${change.attackedBy.map(protectionAt).join('、')}）`
-      + ` —— 走之前${guardText(change.defBefore)}，现在多了 ${change.by.map(protectionAt).join('、')}`
+      `- 多了一个保护者：${own(change)}（盯着它的是 ${change.attackedBy.map(rival).join('、')}）`
+      + ` —— 走之前${guardText(change.defBefore, mover)}，现在多了 ${change.by.map(own).join('、')}`
       + `${change.wasBlocked ? '（它原来是被走开的那个子挡住的）' : ''}。`,
     );
   }
@@ -291,7 +296,7 @@ function contrastLines(facts: CoachFacts): string[] {
   if (!contrast) return [];
 
   const rows = [`【另一条路（${contrast.san}）会改变谁的保护 —— 拿来和实际着法对比】`];
-  rows.push(`- 另一条路会补上：${contrast.missed.map(protectionAt).join('、')}。`);
+  rows.push(`- 另一条路会补上：${contrast.missed.map((change) => protectionAt(change, facts.mover)).join('、')}。`);
   if (contrast.kind === 'best') {
     rows.push('- 实际这步就是引擎首选，比这条候选更好；不要因为另一条路补了保护就否定实际这步。');
   } else if (contrast.kind === 'tradeoff') {

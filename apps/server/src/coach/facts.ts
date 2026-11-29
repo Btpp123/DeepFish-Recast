@@ -755,8 +755,9 @@ function protectionDeltaOf(
       const defNow = guardsOf(now, square, color);
       const atkBefore = was.attackers(square, foe).length;
       const atkNow = now.attackers(square, foe).length;
-      // 只报正被对方盯着的子，不然“多了一个人守”这种废话也会列进来。
-      if (!atkBefore && !atkNow) continue;
+      // 只报**走完之后仍被对方盯着**的子：走之前被盯、但这一步把攻击者吃掉了，
+      // 威胁已经消失，不能再叫“补保护”（否则会凭空多出一条毫无意义的保护）。
+      if (!atkNow) continue;
 
       const wasSquares = defBefore.map((item) => item.square);
       const nowSquares = defNow.map((item) => item.square);
@@ -767,7 +768,7 @@ function protectionDeltaOf(
         piece: cell.type,
         defBefore,
         defNow,
-        attackedBy: atkNow ? guardsOf(now, square, foe) : guardsOf(was, square, foe),
+        attackedBy: guardsOf(now, square, foe),
       };
       const mover: ProtectionPiece = { square: to, piece: moverPiece?.type ?? cell.type };
       const left: ProtectionPiece = { square: from, piece: leftPiece?.type ?? cell.type };

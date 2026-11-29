@@ -330,6 +330,35 @@ test('castling never reports the rook protecting the king', () => {
   assert.match(prompt.user, /不要因为另一条路补了保护就否定实际这步/);
 });
 
+test('a captured attacker is not reported as extra protection', () => {
+  // 伦敦实战 13...Nxe5：走之前白方 e5 的马盯着 f7，这一步把这匹马吃掉。
+  // 走完之后 f7 已经没有白方攻击者，不能再报“补了保护”。
+  const before = 'r6r/pQpkqpp1/2n1p3/2PpNb1p/3Pn3/P3P2P/1P3PP1/RN2KB1R b KQ - 2 13';
+  const after = 'r6r/pQpkqpp1/4p3/2Ppnb1p/3Pn3/P3P2P/1P3PP1/RN2KB1R w KQ - 0 14';
+
+  const facts = buildFacts(input({
+    fen: after,
+    beforeFen: before,
+    san: 'Nxe5',
+    ply: 26,
+    color: 'b',
+    engine: snapshot(-600, { uci: 'f1b5', san: 'Bb5+', from: 'f1', to: 'b5' }),
+    engineBefore: snapshot(
+      -50,
+      { uci: 'd7e8', san: 'Ke8', from: 'd7', to: 'e8' },
+      [line(2, 'd7d8', 'Kd8', 'd7', 'd8', -90)],
+    ),
+  }));
+
+  const prompt = buildExplainPrompt(facts, KNOWLEDGE, { moveVerified: true });
+  assert.equal(facts.protection, null);
+  assert.doesNotMatch(prompt.user, /补了保护：f7 的兵/);
+
+  // 另一条路 Kd8 走完之后 c7 仍被白后盯着，这条有意义的补保护要保留。
+  assert.ok(facts.contrast?.missed.some((change) => change.square === 'c7'));
+  assert.match(prompt.user, /另一条路会补上：c7 的黑兵/);
+});
+
 test('a 1+ pawn drop inside a decisive advantage is still noise, not a conflict', () => {
   const facts = buildFacts(input({
     fen: AFTER_DXC6,
