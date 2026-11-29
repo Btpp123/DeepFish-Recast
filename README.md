@@ -75,15 +75,35 @@ DeepFish 只做一件事：把一盘 PGN 变成业余棋手看得懂的复盘。
 - 日志采用白名单字段，禁止打印请求头、密钥、完整上游响应。
 - 本仓库不包含 v1 的 `.env`，也不包含任何真实密钥；开发者需要自行新建并填写。
 
-## Stockfish
+## Stockfish（鳕鱼引擎）
 
-引擎二进制约 100 MB，**不进版本库**。
+Stockfish 是开源的国际象棋引擎，负责“算棋”：评分、最佳着法、候选路线。
+它和 DeepSeek 分工不同 —— Stockfish 算“是什么”，DeepSeek 讲“为什么”；
+DeepFish 在本机以子进程方式调用它，不上传棋谱。
 
-1. 从 <https://stockfishchess.org/download/> 下载 Windows x86-64 版本。
-2. 解压后放到 `stockfish/stockfish-windows-x86-64-universal.exe`。
-3. 或用 `STOCKFISH_PATH` 指向你自己的引擎。
+仓库里**不包含**引擎二进制（约 98 MB），原因是：
 
-没有引擎也能启动：看棋谱、翻页照常，讲解仍可用但没有引擎数字；只有“算棋”相关功能显示为不可用。
+- GitHub 对单文件超过 100 MB 直接拒收，接近上限的文件也会让每次克隆多出近百 MB；
+- Gitee 同样有仓库体积限制；
+- Stockfish 使用 GPLv3 许可，和本项目的 MIT 许可不同，独立下载更合适。
+
+### Windows 安装
+
+1. 打开 <https://stockfishchess.org/download/>，下载 Windows x86-64 版本（AVX2 或 universal 都可以）。
+2. 解压后把 exe 放到仓库根目录的 `stockfish/stockfish-windows-x86-64-universal.exe`
+   （`stockfish/` 目录默认不存在，新建即可；该目录已被 `.gitignore` 忽略）。
+3. 或者把 exe 放在任意位置，在 `.env` 里写 `STOCKFISH_PATH=D:\tools\stockfish.exe`。
+
+### 验证
+
+启动项目后访问 <http://127.0.0.1:3001/api/health>，看到 `"engine": { "available": true }` 就是装好了；
+页面顶栏也会显示引擎状态。
+
+### macOS / Linux
+
+下载对应平台版本，`chmod +x` 后把 `STOCKFISH_PATH` 指向它。
+
+没有引擎也能启动：看棋谱、翻页、讲棋照常；只有“算棋 / 分析 / 评估条”显示为不可用。
 
 ## 目录
 
