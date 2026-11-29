@@ -377,6 +377,89 @@ test('a losing move in a winning position is still not criticized', () => {
   assert.equal(facts.shouldNotCriticize, true);
 });
 
+test('the moved piece map lists attacks and keeps blocked captures separate', () => {
+  const facts = buildFacts(input({
+    engine: ENGINE_AFTER_QXA1,
+    engineBefore: ENGINE_BEFORE,
+  }));
+
+  assert.ok(facts.pieceMap);
+  assert.equal(facts.pieceMap.square, 'a1');
+  assert.equal(facts.pieceMap.piece, 'q');
+  assert.ok(facts.pieceMap.attacks.some((attack) => attack.square === 'b1' && attack.san === 'Qxb1'));
+  assert.ok(facts.pieceMap.attacks.some((attack) => attack.square === 'a2' && attack.san === 'Qxa2'));
+  assert.ok(facts.pieceMap.controls.some((control) => control.square === 'b2'));
+  assert.equal(facts.pieceMap.blockedCaptures.some((item) => item.square === 'b1'), false);
+});
+
+test('a king cannot capture a defended pawn and the reason is recorded', () => {
+  const before = '4k3/6p1/7p/8/7K/8/8/8 w - - 0 1';
+  const after = '4k3/6p1/7p/7K/8/8/8/8 b - - 1 1';
+  const facts = buildFacts(input({
+    fen: after,
+    beforeFen: before,
+    san: 'Kh5',
+    ply: 2,
+    color: 'w',
+  }));
+
+  assert.ok(facts.pieceMap);
+  const blocked = facts.pieceMap.blockedCaptures.find((item) => item.square === 'h6');
+  assert.ok(blocked);
+  assert.equal(blocked.byKing, true);
+  assert.ok(blocked.guards.some((guard) => guard.square === 'g7'));
+
+  const prompt = buildExplainPrompt(facts, KNOWLEDGE, { moveVerified: true });
+  assert.match(prompt.user, /【这一步动过的那个子/);
+  assert.match(prompt.user, /它吃不了的对方子/);
+  assert.match(prompt.user, /王吃上去等于送将/);
+});
+
+test('line tactics report a pin to the king', () => {
+  const fen = '4r1k1/8/8/8/4N3/8/3P4/4K3 w - - 0 1';
+  const facts = buildFacts(input({
+    fen,
+    beforeFen: null,
+    san: '',
+    ply: 1,
+    color: 'w',
+  }));
+
+  const pin = facts.lineTactics.find((item) => item.square === 'e4');
+  assert.ok(pin);
+  assert.equal(pin.attacker, 'e8');
+  assert.equal(pin.behind, 'e1');
+  assert.equal(pin.toKing, true);
+
+  const prompt = buildExplainPrompt(facts, KNOWLEDGE, { moveVerified: true });
+  assert.match(prompt.user, /【线关系（钉住 \/ 穿刺/);
+  assert.match(prompt.user, /e4 被 .*e8.* 钉住了/);
+});
+
+test('mate reason explains why the mated side has no move', () => {
+  const before = 'rnbqkbnr/pppp1ppp/8/4p3/6P1/5P2/PPPPP2P/RNBQKBNR b KQkq - 0 2';
+  const fen = 'rnb1kbnr/pppp1ppp/8/4p3/6Pq/5P2/PPPPP2P/RNBQKBNR w KQkq - 1 3';
+  const facts = buildFacts(input({
+    fen,
+    beforeFen: before,
+    san: 'Qh4#',
+    ply: 4,
+    color: 'b',
+    gameOver: true,
+  }));
+
+  assert.ok(facts.mateReason);
+  assert.equal(facts.mateReason.mated, 'w');
+  assert.equal(facts.mateReason.winner, 'b');
+  assert.equal(facts.mateReason.kingSquare, 'e1');
+  assert.equal(facts.mateReason.kingFlightCount, 0);
+  assert.match(facts.mateReason.checkersText, /后（h4）/);
+
+  const prompt = buildExplainPrompt(facts, KNOWLEDGE, { moveVerified: true });
+  assert.match(prompt.user, /【为什么这是将杀/);
+  assert.match(prompt.user, /一个合法着法都没有/);
+});
+
 // 11.dxc6：实际就是引擎首选，走前 +9.30、走后 +8.54，不能写成“亏了约 0.8 个兵”。
 const BEFORE_DXC6 = '2kr1bnr/ppp1pppp/2n5/3P4/2P5/4BB2/P4PPP/qN1Q1RK1 w - - 0 11';
 const AFTER_DXC6 = '2kr1bnr/ppp1pppp/2P5/8/2P5/4BB2/P4PPP/qN1Q1RK1 b - - 0 11';

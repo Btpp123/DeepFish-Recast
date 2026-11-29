@@ -255,6 +255,76 @@ export interface PreviousMoveFacts {
   summary: string;
 }
 
+export interface PieceMapAttack {
+  square: Square;
+  san: string;
+  piece: PieceSymbol;
+  value: number;
+}
+
+export interface PieceMapDefend {
+  square: Square;
+  piece: PieceSymbol;
+}
+
+export interface PieceMapBlockedCapture {
+  square: Square;
+  piece: PieceSymbol;
+  value: number;
+  byKing: boolean;
+  guards: ProtectionPiece[];
+  becauseCheck: boolean;
+}
+
+export interface PieceMapControl {
+  square: Square;
+  san: string;
+}
+
+/**
+ * 「这一步动过的子能去哪」—— 吃谁、护谁、吃不了谁及原因、还能落到哪些空格。
+ * 只列规则算得出的事实，防止模型把“看着够得着”写成“能吃到”。
+ */
+export interface PieceMapFacts {
+  square: Square;
+  piece: PieceSymbol;
+  color: Color;
+  attacks: PieceMapAttack[];
+  defends: PieceMapDefend[];
+  controls: PieceMapControl[];
+  blockedCaptures: PieceMapBlockedCapture[];
+  attacksTotal: number;
+  defendsTotal: number;
+  controlsTotal: number;
+}
+
+/** 钉住 / 穿刺：远程子顺着一条线盯着某个子，后面紧挨着另一个子或王。 */
+export interface LineTacticFacts {
+  square: Square;
+  piece: PieceSymbol;
+  color: Color;
+  value: number;
+  attacker: Square;
+  attackerPiece: PieceSymbol;
+  behind: Square;
+  behindPiece: PieceSymbol;
+  behindValue: number;
+  toKing: boolean;
+}
+
+/** 将杀局面下按规则复算出的三句话：没有合法着法、王的出路、谁在将军。 */
+export interface MateReasonFacts {
+  mated: Color;
+  winner: Color;
+  kingSquare: Square | null;
+  checkers: Square[];
+  checkersText: string;
+  kingFlightCount: number;
+  checkerGuarded: boolean;
+  guardsText: string;
+  checkerIsKnight: boolean;
+}
+
 export interface CoachFacts {
   san: string;
   ply: number;
@@ -276,6 +346,9 @@ export interface CoachFacts {
   engine: EngineFacts | null;
   followUp: FollowUpFacts | null;
   engineEffect: EngineEffectFacts | null;
+  pieceMap: PieceMapFacts | null;
+  lineTactics: LineTacticFacts[];
+  mateReason: MateReasonFacts | null;
   protection: ProtectionFacts | null;
   contrast: ContrastProtectionFacts | null;
   choice: ChoiceFacts | null;
@@ -941,6 +1014,242 @@ function lineFactsOf(fen: string, move: MoveFacts, color: Color): LineFacts {
   };
 }
 
+/** 对方真的吃得进 fromSquare 这一格吗：必须真的走一步，再看自己能不能吃回来。 */
+function canRecaptureAt(
+  game: Chess,
+  fen: string,
+  fromSquare: Square,
+  targetSquare: Square,
+): boolean {
+  const mine = game.get(fromSquare);
+  const victim = game.get(targetSquare);
+  if (!mine || !victim || victim.type === 'k') return false;
+
+  const foe: Color = mine.color === 'w' ? 'b' : 'w';
+  let caps;
+  try {
+    caps = new Chess(turnFor(fen, foe))
+      .moves({ verbose: true })
+      .filter((move) => move.captured && move.to === targetSquare);
+  } catch {
+    return false;
+  }
+  if (caps.length === 0) return false;
+
+  for (const cap of caps) {
+    try {
+      const probe = new Chess(turnFor(fen, foe));
+      probe.move({ from: cap.from, to: cap.to, promotion: cap.promotion });
+      if (!probe.moves({ verbose: true })
+        .some((move) => move.from === fromSquare && move.to === targetSquare)) {
+        return false;
+      }
+    } catch {
+      return false;
+    }
+  }
+  return true;
+}
+
+/**
+ * 从 from 朝 to 的方向再往前，返回第一个有子的格子。
+ * 只处理同一横线 / 竖线 / 斜线；马那种 L 形返回 null。
+ */
+function firstPieceBeyond(game: Chess, from: Square, to: Square): Square | null {
+  const df = FILES.indexOf(to.charAt(0)) - FILES.indexOf(from.charAt(0));
+  const dr = Number(to.charAt(1)) - Number(from.charAt(1));
+  if (!df && !dr) return null;
+  if (df && dr && Math.abs(df) !== Math.abs(dr)) return null;
+
+  const sf = Math.sign(df);
+  const sr = Math.sign(dr);
+  let file = FILES.indexOf(to.charAt(0)) + sf;
+  let rank = Number(to.charAt(1)) + sr;
+  while (file >= 0 && file < 8 && rank >= 1 && rank <= 8) {
+    const square = `${FILES[file]}${rank}` as Square;
+    if (game.get(square)) return square;
+    file += sf;
+    rank += sr;
+  }
+  return null;
+}
+
+/**
+ * 这一步动过的子能去哪：吃谁、护谁、吃不了谁及原因、还能落到哪些空格。
+ * 与 v1 的 pieceMap 同口径；护谁只报“对方真的吃得着、而且吃得回来”的子。
+ */
+function pieceMapOf(fen: string, square: Square): PieceMapFacts | null {
+  let game: Chess;
+  try {
+    game = new Chess(fen);
+  } catch {
+    return null;
+  }
+
+  const piece = game.get(square);
+  if (!piece) return null;
+
+  const legalMoves = movesForColor(fen, piece.color).filter((move) => move.from === square);
+  const attacks: PieceMapAttack[] = [];
+  const controls: PieceMapControl[] = [];
+
+  for (const move of legalMoves) {
+    const target = game.get(move.to);
+    if (!target) {
+      controls.push({ square: move.to, san: move.san });
+      continue;
+    }
+    if (target.color !== piece.color) {
+      attacks.push({
+        square: move.to,
+        san: move.san,
+        piece: target.type,
+        value: PIECE_VALUE[target.type],
+      });
+    }
+  }
+  attacks.sort((a, b) => b.value - a.value);
+
+  const defends: PieceMapDefend[] = [];
+  for (const row of game.board()) {
+    for (const cell of row) {
+      if (!cell || cell.color !== piece.color || cell.square === square || cell.type === 'k') continue;
+      if (!game.attackers(cell.square, piece.color).includes(square)) continue;
+      if (!canRecaptureAt(game, fen, square, cell.square)) continue;
+      defends.push({ square: cell.square, piece: cell.type });
+    }
+  }
+
+  const legalTargets = new Set(legalMoves.map((move) => move.to));
+  const foe: Color = piece.color === 'w' ? 'b' : 'w';
+  let sideInCheck = false;
+  try {
+    sideInCheck = new Chess(turnFor(fen, piece.color)).isCheck();
+  } catch {
+    // 构造不出来就当作没被将军。
+  }
+
+  const blockedCaptures: PieceMapBlockedCapture[] = [];
+  for (const row of game.board()) {
+    for (const cell of row) {
+      if (!cell || cell.color === piece.color || cell.type === 'k') continue;
+      if (legalTargets.has(cell.square)) continue;
+      if (!game.attackers(cell.square, piece.color).includes(square)) continue;
+      blockedCaptures.push({
+        square: cell.square,
+        piece: cell.type,
+        value: PIECE_VALUE[cell.type],
+        byKing: piece.type === 'k',
+        guards: guardsOf(game, cell.square, foe),
+        becauseCheck: piece.type !== 'k' && sideInCheck,
+      });
+    }
+  }
+  blockedCaptures.sort((a, b) => b.value - a.value);
+
+  return {
+    square,
+    piece: piece.type,
+    color: piece.color,
+    attacks: attacks.slice(0, 4),
+    defends: defends.slice(0, 4),
+    controls: controls.slice(0, 8),
+    blockedCaptures: blockedCaptures.slice(0, 3),
+    attacksTotal: attacks.length,
+    defendsTotal: defends.length,
+    controlsTotal: controls.length,
+  };
+}
+
+/** 钉住 / 穿刺：远程子顺着一条线盯着某个子，后面紧挨着同色子或王。 */
+function lineTacticsOf(fen: string, color: Color, max = 3): LineTacticFacts[] {
+  let game: Chess;
+  try {
+    game = new Chess(fen);
+  } catch {
+    return [];
+  }
+
+  const foe: Color = color === 'w' ? 'b' : 'w';
+  const foeCaptures = movesForColor(fen, foe).filter((move) => move.captured);
+  const canReallyCapture = (from: Square, to: Square): boolean =>
+    foeCaptures.some((move) => move.from === from && move.to === to);
+  const result: LineTacticFacts[] = [];
+
+  for (const row of game.board()) {
+    for (const cell of row) {
+      if (!cell || cell.color !== color || cell.type === 'k') continue;
+      for (const from of game.attackers(cell.square, foe)) {
+        const slider = game.get(from);
+        if (!slider || !'brq'.includes(slider.type)) continue;
+        if (!canReallyCapture(from, cell.square)) continue;
+
+        const behind = firstPieceBeyond(game, from, cell.square);
+        if (!behind) continue;
+        const tail = game.get(behind);
+        if (!tail || tail.color !== color) continue;
+        if (tail.type !== 'k' && PIECE_VALUE[tail.type] <= PIECE_VALUE[cell.type]) continue;
+
+        result.push({
+          square: cell.square,
+          piece: cell.type,
+          color,
+          value: PIECE_VALUE[cell.type],
+          attacker: from,
+          attackerPiece: slider.type,
+          behind,
+          behindPiece: tail.type,
+          behindValue: PIECE_VALUE[tail.type],
+          toKing: tail.type === 'k',
+        });
+      }
+    }
+  }
+
+  result.sort((a, b) => ((b.toKing ? 1 : 0) - (a.toKing ? 1 : 0)) || (b.value - a.value));
+  return result.slice(0, max);
+}
+
+/** 将杀局面下按规则复算：没有合法着法、王的出路、谁在将军。 */
+function mateReasonOf(fen: string): MateReasonFacts | null {
+  let game: Chess;
+  try {
+    game = new Chess(fen);
+  } catch {
+    return null;
+  }
+  if (!game.isCheckmate()) return null;
+
+  const mated = game.turn();
+  const winner: Color = mated === 'w' ? 'b' : 'w';
+  const kingCell = game.board().flat().find((cell) => cell && cell.type === 'k' && cell.color === mated);
+  const kingSquare = kingCell?.square ?? null;
+  const checkers = kingSquare ? game.attackers(kingSquare, winner) : [];
+  const kingMoves = kingSquare ? game.moves({ square: kingSquare, verbose: true }) : [];
+  const checkerType = checkers.length > 0 ? (game.get(checkers[0]!)?.type ?? null) : null;
+  const guards = checkers.length > 0
+    ? game.attackers(checkers[0]!, winner).filter((square) => square !== checkers[0])
+    : [];
+
+  return {
+    mated,
+    winner,
+    kingSquare,
+    checkers,
+    checkersText: checkers.map((square) => {
+      const piece = game.get(square);
+      return `${piece ? PIECE_NAME[piece.type] : '子'}（${square}）`;
+    }).join('、'),
+    kingFlightCount: kingMoves.length,
+    checkerGuarded: guards.length > 0,
+    guardsText: guards.map((square) => {
+      const piece = game.get(square);
+      return `${piece ? PIECE_NAME[piece.type] : '子'}（${square}）`;
+    }).join('、'),
+    checkerIsKnight: checkerType === 'n',
+  };
+}
+
 function scoreForMover(score: Score | null, color: Color): number | null {
   if (!score) return null;
   const white = score.type === 'mate'
@@ -1335,6 +1644,12 @@ export function buildFacts(input: BuildFactsInput): CoachFacts {
     black: loosePiecesOf(input.fen, 'b'),
   };
   const line = move ? lineFactsOf(input.fen, move, input.color) : null;
+  const pieceMap = move ? pieceMapOf(input.fen, move.to) : null;
+  const lineTactics = [
+    ...lineTacticsOf(input.fen, 'w'),
+    ...lineTacticsOf(input.fen, 'b'),
+  ];
+  const mateReason = mateReasonOf(input.fen);
   const engine = snapshotsToEngineFacts(
     input.color,
     input.engine,
@@ -1438,6 +1753,9 @@ export function buildFacts(input: BuildFactsInput): CoachFacts {
     engine,
     followUp,
     engineEffect,
+    pieceMap,
+    lineTactics,
+    mateReason,
     protection: protection && (protection.gained.length > 0 || protection.lost.length > 0 || protection.opened.length > 0)
       ? protection
       : null,

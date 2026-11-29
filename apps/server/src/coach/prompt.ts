@@ -45,6 +45,9 @@ const SYSTEM_PROMPT = `你是一位面向业余棋手的中文国际象棋教练
 19. 不许罗列没发生的事：“没有吃子 / 没有将军 / 没有攻击到谁”这种否定清单信息量为零。安静的一步就写“安静的一步”，再讲它准备做什么。
 20. 不要解释“为什么这步不需要批评”，也不要写“仍是同一档大优”这类总结句；没有具体子或格子的句子一律删掉。
 21. 【兑子】只说明这是吃回，不要额外解释子力。
+22. 【这一步动过的那个子能去哪】是完整清单：没列出的落点就是到不了，没列在“能吃到”里的对方子就是吃不了；“它吃不了的对方子”绝不许写成“它盯上了 / 能吃到”。
+23. 【线关系（钉住 / 穿刺）】只能引用列出的线和两边的子；没列出的子不要替它编“被谁盯着 / 挡着谁”。
+24. 只有事实卡出现【为什么这是将杀】时才讲将杀原因；没出现就不要自己编“王没有出路 / 被谁守着”。
 
 【写法】
 - 一律用“白方 / 黑方”称呼，不使用“你 / 对手 / 他”这种相对称呼。
@@ -353,6 +356,80 @@ function followUpLines(facts: CoachFacts): string[] {
   return rows;
 }
 
+function pieceMapLines(facts: CoachFacts): string[] {
+  const map = facts.pieceMap;
+  if (!map) return [];
+
+  const out = [
+    `【这一步动过的那个子：${sideName(map.color)}${PIECE_NAME[map.piece]} ${map.square} 能去哪（按规则算的）】`,
+  ];
+  if (map.attacks.length > 0) {
+    out.push(`- 能吃到对方的子：${map.attacks.map((attack) =>
+      `${attack.piece ? PIECE_NAME[attack.piece] : '子'} ${attack.square}（${attack.san}）`).join('、')}`);
+  }
+  if (map.defends.length > 0) {
+    out.push(`- 它护着这些子（对方吃它们时，它能吃回来）：${map.defends.map((defend) =>
+      `${PIECE_NAME[defend.piece]} ${defend.square}`).join('、')}`
+      + (map.defendsTotal > map.defends.length ? ` 等 ${map.defendsTotal} 个` : ''));
+  }
+  if (map.blockedCaptures.length > 0) {
+    out.push('- 它吃不了的对方子（够得着，但规则上不行）：'
+      + map.blockedCaptures.map((blocked) => {
+        const reason = blocked.byKing
+          ? `那一格被 ${blocked.guards.map((guard) => `${guard.square} 的${PIECE_NAME[guard.piece]}`).join('、')} 守着 —— 王吃上去等于送将`
+          : blocked.becauseCheck
+            ? '现在必须先应将，抽不出这一手'
+            : '它被牵住，一走开自己的王就要被将军';
+        return `${PIECE_NAME[blocked.piece]} ${blocked.square}（${reason}）`;
+      }).join('、'));
+  }
+  out.push(`- 能落到的空格：${map.controls.length > 0
+    ? map.controls.map((control) => control.square).join('、')
+      + (map.controlsTotal > map.controls.length ? ` 等 ${map.controlsTotal} 个` : '')
+    : '一个都没有 —— 它现在哪儿也去不了（被挡住或被牵住）'}`);
+  out.push(
+    '- 上面就是全部：没列出的格子它到不了，没列在“能吃到”里的对方子就是吃不了；'
+    + '“它吃不了的对方子”不能写成“它盯上了 / 能吃到”。',
+  );
+  return out;
+}
+
+function lineTacticsLines(facts: CoachFacts): string[] {
+  if (facts.lineTactics.length === 0) return [];
+
+  const out = ['【线关系（钉住 / 穿刺，按规则复算）】'];
+  for (const item of facts.lineTactics) {
+    const side = sideName(item.color);
+    const foe = sideName(item.color === 'w' ? 'b' : 'w');
+    const attacker = `${foe}的${PIECE_NAME[item.attackerPiece]} ${item.attacker}`;
+    if (item.toKing) {
+      out.push(`- ${side}的${PIECE_NAME[item.piece]} ${item.square} 被 ${attacker} 钉住了：`
+        + `${attacker} 顺着这条线盯着它，它后面紧挨着的就是${side}的王 ${item.behind}。`
+        + '它一动，王就直接暴露在攻击下 —— 按规则它实际上不能动。');
+    } else {
+      out.push(`- ${side}的${PIECE_NAME[item.piece]} ${item.square} 被 ${attacker} 盯着，`
+        + `它后面紧挨着的是${side}的${PIECE_NAME[item.behindPiece]} ${item.behind} —— `
+        + `这个${PIECE_NAME[item.piece]}一让开，${attacker} 就能吃到 ${item.behind} 的${PIECE_NAME[item.behindPiece]}。`);
+    }
+  }
+  out.push('- 上面没提到的子，不要替它编“被谁盯着 / 挡着谁”；这种线只能引用上面列出的。');
+  return out;
+}
+
+function mateReasonLines(facts: CoachFacts): string[] {
+  const reason = facts.mateReason;
+  if (!reason) return [];
+
+  const out = ['【为什么这是将杀（按规则复算）】'];
+  out.push(`- ${sideName(reason.mated)}一个合法着法都没有 —— 这就是将杀的定义。`);
+  out.push(`- 王在 ${reason.kingSquare ?? '?'}，一个能走的格都没有。`);
+  out.push(`- 将军的是 ${reason.checkersText}`
+    + (reason.checkerGuarded
+      ? `，而且它被 ${reason.guardsText} 看着 —— 王吃下去会被吃回来。`
+      : '。'));
+  return out;
+}
+
 export interface PromptOptions {
   moveVerified: boolean;
 }
@@ -415,6 +492,11 @@ export function buildExplainPrompt(
     `- 子力：${facts.material.text}`,
   );
 
+  const pieceMap = pieceMapLines(facts);
+  if (pieceMap.length > 0) lines.push('', ...pieceMap);
+  const mateReason = mateReasonLines(facts);
+  if (mateReason.length > 0) lines.push('', ...mateReason);
+
   const sideToMove = facts.mover === 'w' ? '黑方' : '白方';
   const mates = facts.threats.mates
     .map((mate) => `${mate.san}（${PIECE_NAME[mate.piece]} ${mate.from}→${mate.to}）`);
@@ -451,7 +533,12 @@ export function buildExplainPrompt(
       lineRows.push('- 动过的子护着谁（对方吃它时，它能吃回来）：');
       for (const item of facts.line.movedPieceProtects) lineRows.push(`  - ${item}`);
     }
-    lines.push('', '【线关系】', ...lineRows);
+    lines.push('', '【开放线与动过的子】', ...lineRows);
+  }
+
+  const lineTactics = lineTacticsLines(facts);
+  if (lineTactics.length > 0) {
+    lines.push('', ...lineTactics);
   }
 
   const protection = protectionLines(facts);
@@ -586,6 +673,9 @@ export function buildExplainPrompt(
     '- 只有合法着法数为 1 才能说“只能 / 被迫 / 逼”；引擎选的应手不是唯一应手。',
     '- 后续发展和候选只能引用事实卡里列出的着法，不许自己另编一条线或换一个应手。',
     '- 【引擎推荐的那一手】和【这一步给谁补了保护】都按白方/黑方讲；王不当被保护对象；“守着”不等于“吃了能吃回”。',
+    '- 【动过的子能去哪】是完整清单：没列出的落点就是到不了；“吃不了”的对方子不能写成“盯上了 / 能吃到”。',
+    '- 【线关系（钉住 / 穿刺）】只能引用列出的线和两边的子；没列出的不要编。',
+    '- 只有出现【为什么这是将杀】时才讲将杀原因。',
     '- 只有【证据冲突】且事实卡里没有任何后续/战术/兑子事实能对上时，才承认“无法简单解释”；已经给出具体原因时不许说。',
     '- 称呼只用白方/黑方，不用“你/对手/他”。',
     '- 正文末尾不要再写“记住 / 总结”，只留最后的【要点】。',
