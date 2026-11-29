@@ -276,6 +276,75 @@ test('the eval bar keeps a numeric score when the curve is hidden', async ({ pag
   await expect(page.getByTestId('eval-bar-score')).toContainText('+1.6');
 });
 
+test('the eval bar does not reset while a branch score is loading', async ({ page }) => {
+  await mockHealth(page, true);
+  await page.route('**/api/evaluate', async (route) => {
+    const body = route.request().postDataJSON() as {
+      fens: string[];
+      depth?: number;
+      timeoutMs?: number;
+    };
+
+    if (body.fens.length === 1 && body.timeoutMs === 2000) {
+      await new Promise((resolve) => setTimeout(resolve, 600));
+      await route.fulfill({
+        json: {
+          ok: true,
+          data: {
+            depth: body.depth ?? 10,
+            elapsedMs: 600,
+            results: [{
+              fen: body.fens[0],
+              ok: true,
+              score: { type: 'cp', value: 123, text: '+1.23' },
+              best: { uci: 'e2e4', san: 'e4', from: 'e2', to: 'e4' },
+            }],
+          },
+        },
+      });
+      return;
+    }
+
+    await route.fulfill({
+      json: {
+        ok: true,
+        data: {
+          depth: body.depth ?? 10,
+          elapsedMs: 10,
+          results: body.fens.map((fen) => ({
+            fen,
+            ok: true,
+            score: { type: 'cp', value: 20, text: '+0.20' },
+            best: { uci: 'e2e4', san: 'e4', from: 'e2', to: 'e4' },
+          })),
+        },
+      },
+    });
+  });
+
+  await page.goto('/');
+  await loadScholar(page);
+  await page.keyboard.press('Home');
+  await page.keyboard.press('ArrowRight');
+  await expect(page.getByTestId('eval-bar-score')).toContainText('+0.2');
+
+  const barHeight = () => page
+    .locator('.eval-bar-white')
+    .evaluate((node) => (node as HTMLElement).style.height);
+
+  const heightBefore = await barHeight();
+
+  await page.locator('.sq[data-square="e7"]').click();
+  await page.locator('.sq[data-square="e5"]').click();
+
+  // 估算中：分数先变成省略号，但填充高度不能先退回中线。
+  await expect(page.getByTestId('eval-bar-score')).toHaveText('…');
+  expect(await barHeight()).toBe(heightBefore);
+
+  await expect(page.getByTestId('eval-bar-score')).toContainText('+1.2');
+  expect(await barHeight()).not.toBe(heightBefore);
+});
+
 test('a branch move gets a quick approximate score at depth 10', async ({ page }, testInfo) => {
   const quickRequests: Array<{ fens: string[]; depth?: number; timeoutMs?: number }> = [];
 

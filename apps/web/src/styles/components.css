@@ -101,6 +101,10 @@
   white-space: nowrap;
 }
 
+.eval-bar-column[data-pending="true"] .eval-bar-score {
+  opacity: 0.55;
+}
+
 .eval-bar {
   position: relative;
   flex: 1 1 auto;

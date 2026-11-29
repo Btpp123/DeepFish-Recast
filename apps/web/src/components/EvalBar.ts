@@ -29,20 +29,23 @@ export function createEvalBar(): EvalBarHandle {
     element,
 
     update(scoreCp, scoreMate, flipped, options = {}) {
+      const pending = options.pending === true;
       const norm = normFromScore(scoreCp, scoreMate);
       const fraction = whiteFraction(norm);
 
       white.style.top = flipped ? '0' : 'auto';
       white.style.bottom = flipped ? 'auto' : '0';
-      white.style.height = `${(fraction * 100).toFixed(2)}%`;
+      // 估算中保留上一次的填充高度；否则每走一步都会先退回中线再跳回来。
+      if (!pending) white.style.height = `${(fraction * 100).toFixed(2)}%`;
+      element.dataset.pending = String(pending);
 
       const unknown = scoreCp === null && scoreMate === null;
       const percent = Math.round(fraction * 100);
       const approximate = !unknown && options.approximate === true;
       const scoreText = unknown ? '—' : compactScore(scoreCp, scoreMate);
-      scoreLabel.textContent = options.pending ? '…' : scoreText;
+      scoreLabel.textContent = pending ? '…' : scoreText;
 
-      const title = options.pending
+      const title = pending
         ? '支线快速估算中'
         : approximate
           ? `快速估算（${options.depth ?? '—'} 层）`
@@ -51,9 +54,11 @@ export function createEvalBar(): EvalBarHandle {
 
       bar.setAttribute(
         'aria-label',
-        unknown
-          ? '局势条，暂无评分'
-          : `局势条，白方占 ${percent}%，${approximate ? '快速估算' : '评分'} ${compactScore(scoreCp, scoreMate)}`,
+        pending
+          ? '局势条，正在估算'
+          : unknown
+            ? '局势条，暂无评分'
+            : `局势条，白方占 ${percent}%，${approximate ? '快速估算' : '评分'} ${compactScore(scoreCp, scoreMate)}`,
       );
     },
   };

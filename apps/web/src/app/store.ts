@@ -331,6 +331,42 @@ export function createStore(): Store {
     return `${fen}|${BRANCH_QUICK_DEPTH}`;
   }
 
+  /**
+   * 走棋 / 切换支线局面时，同一帧内先给出“估算中”或缓存结果。
+   * 这样评估条不用先退回中性再跳到新分，也不会为了补状态多渲染一次。
+   */
+  function quickEvalStateFor(
+    fen: string | null,
+    autoEval = state.settings.branchAutoEval,
+  ): QuickEvalState {
+    if (
+      !fen
+      || !autoEval
+      || !state.health.engineAvailable
+    ) return IDLE_QUICK_EVAL;
+
+    const terminal = terminalScore(new Chess(fen));
+    if (terminal) {
+      const score: Score = terminal.scoreMate !== null
+        ? { type: 'mate', value: terminal.scoreMate, text: terminal.scoreText }
+        : { type: 'cp', value: terminal.scoreCp ?? 0, text: terminal.scoreText };
+      return { status: 'success', fen, score, depth: BRANCH_QUICK_DEPTH, error: null };
+    }
+
+    const cacheKey = quickEvalKey(fen);
+    if (quickEvalCache.has(cacheKey)) {
+      return {
+        status: 'success',
+        fen,
+        score: quickEvalCache.get(cacheKey) ?? null,
+        depth: BRANCH_QUICK_DEPTH,
+        error: null,
+      };
+    }
+
+    return { status: 'loading', fen, score: null, depth: BRANCH_QUICK_DEPTH, error: null };
+  }
+
   function cancelQuickEval(): void {
     if (quickEvalTimer !== null) {
       clearTimeout(quickEvalTimer);
@@ -354,6 +390,17 @@ export function createStore(): Store {
 
     const fen = currentFen(state);
     if (!fen) return;
+
+    const next = quickEvalStateFor(fen);
+    if (next.status === 'success') {
+      if (state.quickEval.fen !== fen || state.quickEval.status !== 'success') {
+        patch({ quickEval: next });
+      }
+      return;
+    }
+    if (state.quickEval.fen !== fen || state.quickEval.status !== 'loading') {
+      patch({ quickEval: next });
+    }
 
     const token = quickEvalRunId;
     const gameId = state.gameId;
@@ -558,7 +605,13 @@ export function createStore(): Store {
       if (state.inBranch && state.branch) {
         const next = Math.max(-1, Math.min(index, state.branch.moves.length - 1));
         if (next === state.branch.cursor) return;
-        patch({ branch: { ...state.branch, cursor: next } });
+        const branchFen = next < 0
+          ? state.branch.baseFen
+          : state.branch.moves[next]?.afterFen ?? state.branch.baseFen;
+        patch({
+          branch: { ...state.branch, cursor: next },
+          quickEval: quickEvalStateFor(branchFen),
+        });
         scheduleQuickEval();
         return;
       }
@@ -609,6 +662,8 @@ export function createStore(): Store {
         if (state.quickEval.status !== 'idle') patch({ quickEval: IDLE_QUICK_EVAL });
         return;
       }
+      if (!state.inBranch || !state.branch) return;
+      patch({ quickEval: quickEvalStateFor(currentFen(state)) });
       scheduleQuickEval();
     },
 
@@ -631,8 +686,17 @@ export function createStore(): Store {
       }
 
       const autoEvalChanged = settings.branchAutoEval !== state.settings.branchAutoEval;
-      patch({ settings });
-      if (autoEvalChanged) scheduleQuickEval();
+      if (!autoEvalChanged) {
+        patch({ settings });
+        return;
+      }
+
+      const current = state.inBranch && state.branch ? currentFen(state) : null;
+      patch({
+        settings,
+        quickEval: quickEvalStateFor(current, settings.branchAutoEval),
+      });
+      scheduleQuickEval();
     },
 
     playMove(from, to, promotion) {
@@ -684,7 +748,7 @@ export function createStore(): Store {
         branchesDirty: true,
         analysis: IDLE_ANALYSIS,
         explain: IDLE_EXPLAIN,
-        quickEval: IDLE_QUICK_EVAL,
+        quickEval: quickEvalStateFor(node.afterFen),
       });
       scheduleQuickEval();
       return true;
@@ -693,7 +757,14 @@ export function createStore(): Store {
     selectBranchMove(index) {
       if (!state.branch) return;
       const cursor = Math.max(-1, Math.min(index, state.branch.moves.length - 1));
-      patch({ inBranch: true, branch: { ...state.branch, cursor } });
+      const branchFen = cursor < 0
+        ? state.branch.baseFen
+        : state.branch.moves[cursor]?.afterFen ?? state.branch.baseFen;
+      patch({
+        inBranch: true,
+        branch: { ...state.branch, cursor },
+        quickEval: quickEvalStateFor(branchFen),
+      });
       scheduleQuickEval();
     },
 
@@ -713,6 +784,9 @@ export function createStore(): Store {
         return;
       }
       const cursor = Math.max(-1, Math.min(state.branch.cursor, moves.length - 1));
+      const branchFen = cursor < 0
+        ? state.branch.baseFen
+        : moves[cursor]?.afterFen ?? state.branch.baseFen;
       patch({
         branch: {
           ...state.branch,
@@ -724,7 +798,7 @@ export function createStore(): Store {
         branchesDirty: true,
         analysis: IDLE_ANALYSIS,
         explain: IDLE_EXPLAIN,
-        quickEval: IDLE_QUICK_EVAL,
+        quickEval: quickEvalStateFor(branchFen),
       });
       scheduleQuickEval();
     },
