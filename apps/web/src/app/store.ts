@@ -789,7 +789,12 @@ export function createStore(): Store {
 
     branchUndo() {
       if (!state.branch) return;
-      const moves = state.branch.moves.slice(0, -1);
+      const cursor = state.branch.cursor;
+      // 没停在具体某一手上时没有可悔的着法；支线还在，不要误删末尾。
+      if (cursor < 0) return;
+      // 悔棋删的是“当前这手及其后的着法”，不是无条件删末尾一手，
+      // 否则在支线中间按悔棋会删掉玩家看不到的最后一手。
+      const moves = state.branch.moves.slice(0, cursor);
       if (moves.length === 0) {
         cancelQuickEval();
         patch({
@@ -802,15 +807,15 @@ export function createStore(): Store {
         });
         return;
       }
-      const cursor = Math.max(-1, Math.min(state.branch.cursor, moves.length - 1));
-      const branchFen = cursor < 0
+      const next = moves.length - 1;
+      const branchFen = next < 0
         ? state.branch.baseFen
-        : moves[cursor]?.afterFen ?? state.branch.baseFen;
+        : moves[next]?.afterFen ?? state.branch.baseFen;
       patch({
         branch: {
           ...state.branch,
           moves,
-          cursor,
+          cursor: next,
           timeline: buildTimeline(state.branch.baseFen, moves, BRANCH_ID_BASE),
         },
         inBranch: true,

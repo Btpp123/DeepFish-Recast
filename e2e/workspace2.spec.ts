@@ -67,6 +67,38 @@ test('a branch can be played, undone, cleared and exported', async ({ page }) =>
   await expect(page.getByTestId('branch-panel')).toBeHidden();
 });
 
+test('rewriting a branch move asks before dropping later moves', async ({ page }) => {
+  await mockHealth(page);
+  await loadScholar(page);
+  await startBranch(page);
+
+  await page.locator('.sq[data-square="e7"]').click();
+  await page.locator('.sq[data-square="e5"]').click();
+  await expect(page.getByTestId('branch-move-1')).toContainText('e5');
+
+  // 回到第 1 手改走：必须确认，取消后原来的第 2 手还在。
+  await page.getByTestId('branch-move-0').click();
+  await page.locator('.sq[data-square="c7"]').click();
+  await page.locator('.sq[data-square="c5"]').click();
+  await expect(page.getByTestId('confirm-sheet')).toBeVisible();
+  await expect(page.getByTestId('confirm-message')).toContainText('后面的 1 手');
+  await page.getByTestId('confirm-sheet').getByRole('button', { name: '取消' }).click();
+  await expect(page.getByTestId('confirm-sheet')).toBeHidden();
+  await expect(page.getByTestId('branch-move-1')).toContainText('e5');
+
+  // 确认后第 2 手被替换。
+  await page.locator('.sq[data-square="c7"]').click();
+  await page.locator('.sq[data-square="c5"]').click();
+  await page.getByTestId('confirm-sheet').getByRole('button', { name: '继续改走' }).click();
+  await expect(page.getByTestId('branch-move-1')).toContainText('c5');
+  await expect(page.getByTestId('branch-panel')).toContainText('2 步');
+
+  // 悔棋按当前游标截断：停在第 1 手时再悔，会把这一手及其后一起删掉。
+  await page.getByTestId('branch-move-0').click();
+  await page.getByTestId('branch-undo').click();
+  await expect(page.getByTestId('branch-panel')).toBeHidden();
+});
+
 test('an exported branch can be re-imported', async ({ page }) => {
   await mockHealth(page);
   await loadScholar(page);

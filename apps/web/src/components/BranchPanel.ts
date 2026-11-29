@@ -66,7 +66,8 @@ export function createBranchPanel(callbacks: BranchPanelCallbacks): BranchPanelH
         return item;
       }));
 
-      undo.disabled = branch.moves.length === 0;
+      // 没停在具体某一手上时没有可悔的着法。
+      undo.disabled = branch.moves.length === 0 || branch.cursor < 0;
       clear.disabled = branch.moves.length === 0;
       back.disabled = !state.inBranch;
       exportButton.disabled = false;

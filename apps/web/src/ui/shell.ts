@@ -184,16 +184,48 @@ export function createAppShell(root: HTMLElement): void {
         .filter((move) => move.to === square);
       const needsPromotion = options.some((move) => move.promotion);
       const choice = needsPromotion ? await promotion.ask() : undefined;
-      clearSelection();
-      if (!needsPromotion || choice) {
+      if (needsPromotion && !choice) {
+        clearSelection();
+        render();
+        return;
+      }
+
+      const commit = (): void => {
+        clearSelection();
         animateNext = true;
         const played = store.playMove(from, square, choice ?? undefined);
         // playMove 内部已经触发过一次渲染（带位移动画），这里不能再渲染一遍，
         // 否则第二次渲染会把动画关掉，棋子直接跳到目标格。
         if (played) return;
         animateNext = false;
+        render();
+      };
+
+      const latest = store.getState();
+      const branch = latest.inBranch ? latest.branch : null;
+      const dropped = branch
+        ? Math.max(0, branch.moves.length - 1 - branch.cursor)
+        : 0;
+      if (branch && dropped > 0) {
+        guard.open({
+          title: '改走会删掉后面的支线着法',
+          message: `这条支线现在停在第 ${branch.cursor + 1} 手，再走一步会删掉后面的 ${dropped} 手，删掉后不能恢复。`,
+          actions: [
+            { label: '继续改走', variant: 'primary', onSelect: commit },
+            {
+              label: '取消',
+              variant: 'quiet',
+              onSelect: () => {
+                clearSelection();
+                render();
+              },
+            },
+          ],
+        });
+        return;
       }
-      render();
+
+      commit();
       return;
     }
 
